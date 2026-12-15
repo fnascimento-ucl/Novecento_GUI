@@ -48,13 +48,17 @@ gui/                        PyQt5 widgets
     setup_tab.py            Tab 1 - acquisition configuration
     streaming_tab.py        Tab 2 - live EMG / AUX display, RMS of every channel beside its trace
     force_feedback_tab.py   Tab 3 - force offset/MVC/trajectory controls
-    force_feedback_window.py    Separate dark window shown to the subject
+    force_feedback_window.py    Separate window shown to the subject
     evoked_potentials_tab.py    Tab 4 - triggered responses (MEP / H-reflex)
     noise_check_tab.py      Tab 5 - RMS of every channel on the electrode grid map
     recording_panel.py      Save path / filename / format / start-stop panel
-    style.py                Colours and plotting styles
+    themes.py               Colour themes (UCL, Paediatric, Classic...), their checks, the user's settings file
+    style.py                Colours and plotting styles of the chosen theme; applies a theme to the program
+    appearance_dialog.py    View > Appearance...: choose, change, save and share themes
 """
 
 # One number for the whole program: window title, Help > About and Info.software of every
 # recording. Change it together with CHANGELOG.md (see "Making a new version" in the README).
+# While the next version is being worked on, add ".dev0" (for example "1.2.0.dev0"): recordings
+# made with unreleased code then say so.
 __version__ = "1.1.0"

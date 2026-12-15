@@ -301,11 +301,13 @@ class BarPanel:
                                           if ch == 1 or ch % step == 0]])
         self.bars = pg.BarGraphItem(x=np.arange(1, n + 1), height=np.zeros(n), width=0.7)
         plot.addItem(self.bars, ignoreBounds=True)
+        label_fill = pg.mkColor(style.PLOT_BACKGROUND)
+        label_fill.setAlpha(235)
         self.line = pg.InfiniteLine(angle=0, movable=False,
                                     pen=pg.mkPen(style.NOISE_OVER_THRESHOLD, width=1.5, style=QtCore.Qt.DashLine),
                                     label="threshold", labelOpts={"position": 0.97, "anchors": [(1, 1), (1, 1)],
                                                                   "color": style.NOISE_OVER_THRESHOLD,
-                                                                  "fill": (255, 255, 255, 235)})
+                                                                  "fill": label_fill})
         plot.addItem(self.line, ignoreBounds=True)
 
     def update(self, values: np.ndarray, threshold: float, scale_max: float, title_width: float) -> None:
@@ -388,7 +390,7 @@ class NoiseCheckTab(QtWidgets.QWidget):
         form.addWidget(self.check_bandpass)
 
         self.button_check = QtWidgets.QPushButton("Start rest check")
-        self.button_check.setStyleSheet(style.IDLE_BUTTON_STYLE)
+        style.set_role(self.button_check, "go")
         self.button_check.setToolTip("Ask the subject to relax completely, then press.\n"
                                      "The result stays on screen until the next rest check.")
         form.addWidget(self.button_check)
@@ -450,9 +452,19 @@ class NoiseCheckTab(QtWidgets.QWidget):
         right.addWidget(self.label_notes)
 
         layout = QtWidgets.QHBoxLayout(self)
+        self._controls = controls
         controls.setFixedWidth(controls.sizeHint().width())   # no clipped labels with large fonts
         layout.addWidget(controls)
         layout.addLayout(right, 1)
+
+    def apply_theme(self) -> None:
+        """Colours of the current theme: a new colour scale, and the panels drawn again with it
+        (called by the main window when the theme changes)."""
+        self.scale = NoiseColorScale()
+        self.graphics.setBackground(style.PLOT_BACKGROUND)
+        self._controls.setFixedWidth(self._controls.sizeHint().width())
+        if self.config is not None:
+            self.configure(self.config)
 
     # =======================================================================
     # Configuration
@@ -542,7 +554,7 @@ class NoiseCheckTab(QtWidgets.QWidget):
         has_probes = bool(self._panels)
         self.button_check.setEnabled(self._streaming and has_probes)
         self.button_check.setText("Cancel rest check" if running else "Start rest check")
-        self.button_check.setStyleSheet(style.RECORDING_BUTTON_STYLE if running else style.IDLE_BUTTON_STYLE)
+        style.set_role(self.button_check, "stop" if running else "go")
         self.spin_duration.setEnabled(not running)
         self.check_bandpass.setEnabled(not running)
         self.progress.setVisible(running)

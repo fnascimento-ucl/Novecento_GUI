@@ -21,8 +21,9 @@ ForceFeedbackWindow  Top-level window that hosts the FeedbackPanel when detached
                      can be moved to the subject's screen (F11 = full screen, Esc leaves
                      full screen). Closing it docks the panel back into the tab.
 
-The background is dark GREY (style.FEEDBACK_BACKGROUND), not black, to reduce
-visual fatigue during long sessions.
+The colours, the cursor shape and the line thickness come from the theme (style.FEEDBACK_*).
+In the Classic theme the background is dark GREY, not black, to reduce visual fatigue
+during long sessions. apply_theme() of the three classes recolours them while they are shown.
 
 All three are created and driven by gui/force_feedback_tab.ForceFeedbackTab.
 """
@@ -84,9 +85,10 @@ class ForceFeedbackPlot(pg.PlotWidget):
         plot.setMouseEnabled(x=False, y=False)
         plot.hideButtons()
         self.setMenuEnabled(False)
+        self._big = big
         self.target_curve = plot.plot()
         self.force_curve = plot.plot()
-        self.cursor = pg.ScatterPlotItem(brush=pg.mkBrush(style.FEEDBACK_CURSOR), pen=pg.mkPen(None))
+        self.cursor = pg.ScatterPlotItem(pen=pg.mkPen(None))
         plot.addItem(self.cursor)
         self.target_line = pg.InfiniteLine(angle=0)          # free mode target level
         plot.addItem(self.target_line)
@@ -101,8 +103,11 @@ class ForceFeedbackPlot(pg.PlotWidget):
 
     # -- appearance --------------------------------------------------------------
     def set_big(self, big: bool) -> None:
-        """Line widths and fonts: big when detached for the subject, normal when docked."""
-        line_width = 6 if big else 3
+        """Line widths and fonts: big when detached for the subject, normal when docked.
+        The colours, cursor shape and thickness are those of the current theme."""
+        self._big = big
+        base_width = 6 if big else 3
+        line_width = base_width * style.FEEDBACK_LINE_SCALE
         tick_pt = style.FEEDBACK_BIG_TICK_PT if big else style.PLOT_TICK_PT
         self._label_pt = style.FEEDBACK_BIG_LABEL_PT if big else style.PLOT_LABEL_PT
         plot = self.getPlotItem()
@@ -113,15 +118,23 @@ class ForceFeedbackPlot(pg.PlotWidget):
             axis.setTextPen(pg.mkPen(style.FEEDBACK_AXIS))
             if axis.labelText:                       # re-apply colour + new size
                 self._set_axis_label(axis_name, axis.labelText)
-        self.target_curve.setPen(pg.mkPen(style.FEEDBACK_TARGET, width=line_width + 2))
+        self.target_curve.setPen(pg.mkPen(style.FEEDBACK_TARGET, width=(base_width + 2) * style.FEEDBACK_LINE_SCALE))
         self.force_curve.setPen(pg.mkPen(style.FEEDBACK_FORCE, width=line_width))
-        self.cursor.setSize(4 * line_width)
+        self.cursor.setSymbol(style.FEEDBACK_CURSOR_SYMBOL)
+        self.cursor.setBrush(pg.mkBrush(style.FEEDBACK_CURSOR))
+        self.cursor.setSize(4 * base_width * style.FEEDBACK_CURSOR_SCALE)
+        self.message.setColor(style.FEEDBACK_CURSOR)
         self.target_line.setPen(pg.mkPen(style.FEEDBACK_TARGET, width=line_width, style=QtCore.Qt.DashLine))
         self.now_line.setPen(pg.mkPen(style.FEEDBACK_AXIS, width=1, style=QtCore.Qt.DashLine))
         font = QtGui.QFont()
         font.setPointSize(28 if big else 14)
         font.setBold(True)
         self.message.setFont(font)
+
+    def apply_theme(self) -> None:
+        """Colours, cursor and line thickness of the current theme."""
+        self.setBackground(style.FEEDBACK_BACKGROUND)
+        self.set_big(self._big)
 
     def _set_axis_label(self, axis_name: str, text: str) -> None:
         """Axis label with the feedback colour and the current font size.
@@ -235,20 +248,25 @@ class FeedbackPanel(QtWidgets.QWidget):
     def __init__(self, parent=None):
         super().__init__(parent)
         self.setAutoFillBackground(True)
-        self.setStyleSheet(f"background-color: {style.FEEDBACK_BACKGROUND};")
         self.plot = ForceFeedbackPlot(big=False)
         self.label_value = QtWidgets.QLabel("")
-        self.label_value.setStyleSheet(f"color: {style.FEEDBACK_AXIS};")
         self.label_value.setAlignment(QtCore.Qt.AlignRight)
+        self.label_value.setContentsMargins(0, 0, 8, 2)        # not against the edge of the screen
         layout = QtWidgets.QVBoxLayout(self)
         layout.setContentsMargins(4, 4, 4, 4)
         layout.addWidget(self.plot, 1)
         layout.addWidget(self.label_value)
         self.set_big(False)
+        self.apply_theme()
 
     def set_big(self, big: bool) -> None:
         self.plot.set_big(big)
         style.set_big_font(self.label_value, 18 if big else 11)
+
+    def apply_theme(self) -> None:
+        self.setStyleSheet(f"background-color: {style.FEEDBACK_BACKGROUND};")
+        self.label_value.setStyleSheet(f"color: {style.FEEDBACK_AXIS};")
+        self.plot.apply_theme()
 
 
 class ForceFeedbackWindow(QtWidgets.QWidget):
@@ -263,10 +281,13 @@ class ForceFeedbackWindow(QtWidgets.QWidget):
     def __init__(self, parent=None):
         super().__init__(parent, QtCore.Qt.Window)
         self.setWindowTitle("Force feedback  (F11: full screen - close to dock it back)")
-        self.setStyleSheet(f"background-color: {style.FEEDBACK_BACKGROUND};")
+        self.apply_theme()
         self._layout = QtWidgets.QVBoxLayout(self)
         self._layout.setContentsMargins(0, 0, 0, 0)
         self.resize(1000, 650)
+
+    def apply_theme(self) -> None:
+        self.setStyleSheet(f"background-color: {style.FEEDBACK_BACKGROUND};")
 
     def set_panel(self, panel: FeedbackPanel) -> None:
         self._layout.addWidget(panel)

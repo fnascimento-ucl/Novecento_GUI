@@ -107,13 +107,13 @@ class RecordingPanel(QtWidgets.QGroupBox):
     def set_streaming(self, streaming: bool) -> None:
         """Recording only possible while streaming."""
         self.button_record.setEnabled(streaming or self._recording)
-        if not streaming and not self._recording:
-            self.button_record.setStyleSheet("")
+        # start colour while a recording can be started, stop colour while one runs, plain otherwise
+        style.set_role(self.button_record, "stop" if self._recording else "go" if streaming else "")
 
     def set_recording(self, recording: bool) -> None:
         self._recording = recording
         self.button_record.setText("Stop recording" if recording else "Start recording")
-        self.button_record.setStyleSheet(style.RECORDING_BUTTON_STYLE if recording else style.IDLE_BUTTON_STYLE)
+        style.set_role(self.button_record, "stop" if recording else "go")
         for widget in (self.edit_folder, self.edit_name, self.combo_format, self.check_fixed,
                        self.spin_duration, self.check_trigger_out):
             widget.setEnabled(not recording)

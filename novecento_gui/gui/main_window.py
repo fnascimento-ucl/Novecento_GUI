@@ -8,6 +8,7 @@ it is the "switchboard" of the application.
 
 Layout
 ------
+  Menu    : File | View (Appearance..., Theme) | Tools | Help
   Toolbar : [Connect & detect probes] [Start streaming] [Stop streaming]
   Tabs    : 1 Setup | 2 Streaming | 3 Force feedback | 4 Evoked potentials | 5 Noise check
   Bottom  : Recording panel (always visible)
@@ -24,6 +25,15 @@ controller.recording_*               -> RecordingPanel
 controller.stream_interrupted        -> _on_stream_interrupted (WARNING dialog)
 RecordingPanel.start/stop            -> controller.start_recording / stop_recording
 ForceFeedbackTab.record_with_trajectory_requested -> controller.start_recording
+style.theme_notifier.changed         -> _on_theme_changed (every tab .apply_theme())
+
+Appearance
+----------
+The window keeps the user's appearance settings (themes.AppearanceSettings: chosen
+theme, own themes). main.py reads them from the settings file and passes them in;
+without them the window uses settings kept in memory only, so tests and scripts
+never read or write the user's file. set_theme() changes the theme of the whole
+program; show_appearance() opens the window in which themes are changed.
 """
 
 from __future__ import annotations
@@ -33,6 +43,7 @@ from PyQt5 import QtCore, QtGui, QtWidgets
 from .. import __version__
 from ..config.acquisition_config import AcquisitionConfig
 from ..core.acquisition_controller import AcquisitionController
+from . import style, themes
 from .evoked_potentials_tab import EvokedPotentialsTab
 from .force_feedback_tab import ForceFeedbackTab
 from .noise_check_tab import NoiseCheckTab
@@ -44,11 +55,17 @@ from .streaming_tab import StreamingTab
 class MainWindow(QtWidgets.QMainWindow):
     """Top-level window of the Novecento+ GUI."""
 
-    def __init__(self, start_simulated: bool = False):
+    def __init__(self, start_simulated: bool = False, appearance: themes.AppearanceSettings | None = None):
         super().__init__()
         self.setWindowTitle(f"Novecento+ acquisition GUI  v{__version__}")
         self.resize(1500, 950)
         self.controller = AcquisitionController(self)
+        if appearance is None:              # kept in memory only: starts from the theme in use
+            appearance = themes.AppearanceSettings(theme=style.current_theme.name)
+            if style.current_theme.name not in themes.BUILT_IN:
+                appearance.custom_themes[style.current_theme.name] = style.current_theme
+        self.appearance = appearance
+        self._appearance_dialog = None
 
         # --- tabs ----------------------------------------------------------
         self.setup_tab = SetupTab()
@@ -85,6 +102,9 @@ class MainWindow(QtWidgets.QMainWindow):
             self.setup_tab.set_configuration(cfg)
         self.controller.set_configuration(self.setup_tab.get_configuration())
         self._on_streaming_changed(False)
+        style.theme_notifier.changed.connect(self._on_theme_changed)
+        if self.appearance.problem:
+            self.statusBar().showMessage(self.appearance.problem, 20000)
 
     # =======================================================================
     # Construction
@@ -110,11 +130,32 @@ class MainWindow(QtWidgets.QMainWindow):
         menu_file.addAction("Save configuration...", self.setup_tab._save_configuration_file)
         menu_file.addSeparator()
         menu_file.addAction("Exit", self.close)
+        menu_view = self.menuBar().addMenu("&View")
+        menu_view.addAction("Appearance...", self.show_appearance)
+        self.menu_theme = menu_view.addMenu("Theme")
+        self._theme_actions = QtWidgets.QActionGroup(self)
+        self._fill_theme_menu()
         menu_tools = self.menuBar().addMenu("&Tools")
         self.action_stall = menu_tools.addAction("Simulate data stall (simulator only)",
                                                  self.controller.simulate_stall)
         menu_help = self.menuBar().addMenu("&Help")
         menu_help.addAction("About", self._show_about)
+
+    def _fill_theme_menu(self) -> None:
+        """View > Theme: one entry per theme (built-in, then the user's own), the chosen one ticked."""
+        for action in self._theme_actions.actions():
+            self._theme_actions.removeAction(action)
+        self.menu_theme.clear()
+        chosen = self.appearance.active().name
+        for name in self.appearance.themes():
+            if name == next(iter(self.appearance.custom_themes), None):
+                self.menu_theme.addSeparator()
+            action = self.menu_theme.addAction(name.replace("&", "&&"))
+            action.setData(name)
+            action.setCheckable(True)
+            action.setChecked(name == chosen)
+            action.triggered.connect(lambda _checked, n=name: self.set_theme(n))
+            self._theme_actions.addAction(action)
 
     def _build_status_bar(self) -> None:
         self.label_connection = QtWidgets.QLabel("Not connected")
@@ -194,6 +235,39 @@ class MainWindow(QtWidgets.QMainWindow):
         self.evoked_tab.configure(config)
         self.noise_tab.configure(config)
 
+    # =======================================================================
+    # Appearance
+    # =======================================================================
+    def set_theme(self, name: str) -> None:
+        """Use the theme called ``name`` for the whole program and remember the choice."""
+        if name not in self.appearance.themes():
+            return
+        self.appearance.theme = name
+        self.appearance.save()
+        style.apply_theme(self.appearance.active())
+        if self._appearance_dialog is not None:
+            self._appearance_dialog.sync()
+
+    def show_appearance(self):
+        """Open the Appearance window (it stays open beside the main window). Returns it."""
+        if self._appearance_dialog is None:
+            from .appearance_dialog import AppearanceDialog
+            self._appearance_dialog = AppearanceDialog(self.appearance, self)
+            self._appearance_dialog.themes_changed.connect(self._fill_theme_menu)
+        self._appearance_dialog.sync()
+        self._appearance_dialog.show()
+        self._appearance_dialog.raise_()
+        self._appearance_dialog.activateWindow()
+        return self._appearance_dialog
+
+    def _on_theme_changed(self) -> None:
+        """A theme was applied: recolour what is already on screen."""
+        for tab in (self.streaming_tab, self.force_tab, self.evoked_tab, self.noise_tab):
+            tab.apply_theme()
+        chosen = self.appearance.active().name
+        for action in self._theme_actions.actions():
+            action.setChecked(action.data() == chosen)
+
     def _on_streaming_changed(self, streaming: bool) -> None:
         self.action_start.setEnabled(not streaming)
         self.action_stop.setEnabled(streaming)
@@ -255,4 +329,6 @@ class MainWindow(QtWidgets.QMainWindow):
                 return
         self.controller.disconnect_device()      # stops streaming and saves any recording
         self.force_tab.close_subject_window()
+        if self._appearance_dialog is not None:
+            self._appearance_dialog.close()
         event.accept()

@@ -104,8 +104,8 @@ class ForceFeedbackTab(QtWidgets.QWidget):
         scroll = QtWidgets.QScrollArea()
         scroll.setWidgetResizable(True)
         scroll.setWidget(controls)
-        # Width from the content (avoids clipped widgets at high DPI)
-        scroll.setFixedWidth(controls.sizeHint().width() + scroll.verticalScrollBar().sizeHint().width() + 8)
+        self._controls, self._controls_scroll = controls, scroll
+        self._fit_controls_width()
         scroll.setHorizontalScrollBarPolicy(QtCore.Qt.ScrollBarAlwaysOff)
 
         # Feedback panel (docked here, or detached into ForceFeedbackWindow)
@@ -121,7 +121,7 @@ class ForceFeedbackTab(QtWidgets.QWidget):
         self.placeholder = QtWidgets.QLabel("The feedback panel is detached in its own window.\n"
                                             "Close that window or press 'Dock feedback panel' to bring it back.")
         self.placeholder.setAlignment(QtCore.Qt.AlignCenter)
-        self.placeholder.setStyleSheet("color: gray; border: 1px dashed gray;")
+        style.set_role(self.placeholder, "placeholder")
         self.placeholder.hide()
         self.panel_holder = QtWidgets.QVBoxLayout()
         self.panel_holder.addWidget(self.panel, 1)
@@ -131,7 +131,7 @@ class ForceFeedbackTab(QtWidgets.QWidget):
         self.trajectory_preview.setLabel("left", "%MVC")
         self.trajectory_preview.setLabel("bottom", "Time", "s")
         self.trajectory_preview.setMaximumHeight(200)
-        self.trajectory_curve = self.trajectory_preview.plot(pen=pg.mkPen("#e69500", width=2))
+        self.trajectory_curve = self.trajectory_preview.plot(pen=pg.mkPen(style.TARGET_PREVIEW, width=2))
         right = QtWidgets.QVBoxLayout()
         right.addLayout(header)
         right.addLayout(self.panel_holder, 1)
@@ -140,6 +140,20 @@ class ForceFeedbackTab(QtWidgets.QWidget):
         layout = QtWidgets.QHBoxLayout(self)
         layout.addWidget(scroll)
         layout.addLayout(right, 1)
+
+    def _fit_controls_width(self) -> None:
+        """Width of the settings column from its content (avoids clipped widgets at high DPI)."""
+        scroll = self._controls_scroll
+        scroll.setFixedWidth(self._controls.sizeHint().width() + scroll.verticalScrollBar().sizeHint().width() + 8)
+
+    def apply_theme(self) -> None:
+        """Colours of the current theme (called by the main window when the theme changes)."""
+        self.panel.apply_theme()
+        if self.feedback_window is not None:
+            self.feedback_window.apply_theme()
+        style.restyle_plot(self.trajectory_preview)
+        self.trajectory_curve.setPen(pg.mkPen(style.TARGET_PREVIEW, width=2))
+        self._fit_controls_width()
 
     def _build_signal_group(self) -> QtWidgets.QGroupBox:
         group = QtWidgets.QGroupBox("Force signal")
@@ -254,7 +268,7 @@ class ForceFeedbackTab(QtWidgets.QWidget):
             "Starts a recording (Recording panel settings) on the same sample as the trajectory,\n"
             "with the same duration. The target is saved in AUXchannels.force{1}.path_target.")
         self.button_start_traj = QtWidgets.QPushButton("Start trajectory")
-        self.button_start_traj.setStyleSheet(style.IDLE_BUTTON_STYLE)
+        style.set_role(self.button_start_traj, "go")
         self.button_stop_traj = QtWidgets.QPushButton("Stop / back to free view")
         self.button_start_traj.clicked.connect(self._start_trajectory)
         self.button_stop_traj.clicked.connect(self._stop_trajectory)

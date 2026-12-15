@@ -124,6 +124,7 @@ class SetupTab(QtWidgets.QWidget):
         self.edit_replay.setPlaceholderText("optional: .mat file recorded with this program, to replay")
         browse = QtWidgets.QPushButton("...")
         browse.setFixedWidth(30)
+        style.set_role(browse, "compact")
         browse.clicked.connect(self._browse_replay_file)
         replay_row = QtWidgets.QHBoxLayout()
         replay_row.addWidget(self.edit_replay)
@@ -190,7 +191,7 @@ class SetupTab(QtWidgets.QWidget):
         self.label_layout_preview = QtWidgets.QLabel()
         self.label_layout_preview.setWordWrap(True)
         self.label_layout_preview.setTextInteractionFlags(QtCore.Qt.TextSelectableByMouse)
-        self.label_layout_preview.setStyleSheet("color: #555555;")
+        style.set_role(self.label_layout_preview, "muted")
         self.combo_layout_preset.activated.connect(self._on_layout_preset_chosen)
         for combo in (self.combo_emg_variables, self.combo_emg_shape, self.combo_emg_units):
             combo.currentIndexChanged.connect(self._on_layout_option_changed)
@@ -570,7 +571,7 @@ class SetupTab(QtWidgets.QWidget):
             probe = dc.PROBE_TYPES.get(code)
             present = probe is not None and probe.n_bio_channels > 0
             w["detected"].setText(probe.name if probe else f"Unknown code {code}")
-            w["detected"].setStyleSheet("" if present else "color: gray;")
+            style.set_role(w["detected"], "" if present else "muted")
             if present and not w["use"].isChecked():
                 w["use"].setChecked(True)
             if not present:

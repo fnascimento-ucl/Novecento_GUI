@@ -55,9 +55,10 @@ stream, so the whole program can be tried without hardware.
 
 ## What is new in version 1.1.0
 
-Everything new is an option: with the default settings the program behaves as in
-1.0.0, and saved files keep every variable they had. The complete list is in
-[CHANGELOG.md](CHANGELOG.md).
+With the default settings the program acquires and saves data as in 1.0.0, and
+saved files keep every variable they had. What looks different from the start is
+the colour theme: UCL by default, with *View > Theme > Classic* for the original
+look. The complete list is in [CHANGELOG.md](CHANGELOG.md).
 
 | New | In short | Where |
 |---|---|---|
@@ -66,12 +67,16 @@ Everything new is an option: with the default settings the program behaves as in
 | **Newest evoked potential highlighted** | The traces of the newest stimulus turn purple and its title is shown on a purple banner | [4. Evoked potentials](#4-evoked-potentials) |
 | **Saved file layout** | Choose how the EMG is written: `Data` or `EMG_MATRICE1`, `EMG_MATRICE2`…; samples × channels or channels × samples; mV or V; optionally as cells. `fsamp` and the amplifier settings (gain, bits, ADC range, LSB) are saved in every file | [1. Setup](#1-setup), [Output file format](#output-file-format) |
 | **Force target types** | Besides the trapezoid: triangle, straight line, and a **noise** target (random fluctuations set by variability, cut-off frequency, duration and seed). The same seed gives the same target as the lab's MATLAB feedback tool | [3. Force feedback](#3-force-feedback) |
+| **Colour themes** | *View > Theme* recolours the whole program at once, also while streaming: **UCL** (the default), **UCL pale purple**, **UCL dark purple**, **Paediatric** and **Classic** (the original look) | [Appearance and themes](#appearance-and-themes) |
+| **Appearance window** | Change any colour, the feedback cursor (shape, size), the thickness of the feedback lines, the roundness of the buttons and the text size; keep your own themes and pass them to another computer as a file. The program says when text is hard to read or two lines look alike with red-green colour blindness | [Appearance and themes](#appearance-and-themes) |
 | **Versions** | A version number in the window title, in *Help > About* and in every recording; a change log; one git tag per version | [Versions](#versions) |
 | **Fixes** | Average evoked-potential plot showing values 1000 times too large; crash at the second *Start streaming*; EMG plots squashed into a strip when the Streaming tab was opened before streaming | [CHANGELOG.md](CHANGELOG.md) |
 
 ![Noise check tab](docs/images/noise_check.png)
 
 ![Noise force target](docs/images/force_noise_target.png)
+
+![The built-in themes](docs/images/themes.png)
 
 ## About this version
 
@@ -105,9 +110,10 @@ Everything new is an option: with the default settings the program behaves as in
 | **Streaming** | Live display of every probe (all channels stacked) and the AUX channels, decimated for display only (default 500 Hz); display-only band-pass/notch filters; RMS of every channel (µV) beside its trace |
 | **Recording** | Manual or fixed-duration recordings (sample-accurate auto stop), `.mat` or `.pkl`, never overwrites a file, optional TRIGGER OUT high while recording |
 | **Safety net** | If the data stream stops (cable, power...), the recording in progress is **saved immediately** and a warning tells you where |
-| **Force feedback** | Offset (typed or measured), MVC (typed or "Record MVC" over 5 s), target trajectories with repetitions (trapezoid, triangle, straight line, or **noise**: seeded random fluctuations identical to the lab's MATLAB feedback tool), **scrolling view** with the current instant in the middle, **detachable feedback window** for the subject's screen (dark grey background, full screen) |
+| **Force feedback** | Offset (typed or measured), MVC (typed or "Record MVC" over 5 s), target trajectories with repetitions (trapezoid, triangle, straight line, or **noise**: seeded random fluctuations identical to the lab's MATLAB feedback tool), **scrolling view** with the current instant in the middle, **detachable feedback window** for the subject's screen (full screen; colours, cursor and line thickness from the theme) |
 | **Evoked potentials** | Trigger from the BNC or any AUX channel; −5…50 ms window (adjustable); notch + band-pass (zero-phase); monopolar or **virtual bipolar** channels; 4 or 6 rotating stimulus plots; running average of all channels; peak-to-peak in an adjustable window |
 | **Noise check** | RMS of every channel in µV, drawn on the layout of the electrode grid; live, or measured over a few seconds at rest and saved with the recordings; channels above a threshold are flagged |
+| **Appearance** | Colour themes for the whole program (UCL, UCL pale purple, UCL dark purple, Paediatric, Classic); every colour adjustable; own themes kept per user and shared as files; text size |
 | **Optional data** | Probe IMU quaternions, probe counters and device accessory channels (off by default) |
 | **Simulator** | Same byte stream as the real device: EMG, force, triggers and evoked responses |
 
@@ -387,6 +393,64 @@ during a contraction it is the EMG amplitude.
 * **If the data stream stops** while recording, the data are saved at once as
   `<name>_interrupted.mat` and a warning explains what happened.
 
+### Appearance and themes
+
+A theme sets the colours of everything: windows, tabs and buttons, the plots and
+their traces, the highlight of the newest evoked potential, the colour scale of
+the noise map, and what the subject sees on the feedback screen.
+
+**Choosing a theme.** *View > Theme*. The change is immediate, also while
+streaming or recording, and is remembered the next time the program starts.
+
+| Theme | Looks like | Meant for |
+|---|---|---|
+| **UCL** (default) | White, dark purple text and header, bright purple for what is selected. Subject feedback: dark purple, mid purple target, heritage blue force | Everyday use |
+| **UCL pale purple** | The same on a pale purple background | A softer screen |
+| **UCL dark purple** | Dark purple windows and plots, white text, heritage blue highlights | A dim room |
+| **Paediatric** | Cream and sky blue, rounder buttons. Subject feedback: a pink star follows a thick yellow path on night blue | Recordings with children |
+| **Classic** | Standard grey windows, dark grey subject feedback | The original look (1.0.0) |
+
+(Picture of the five themes: [above](#what-is-new-in-version-110).)
+
+The UCL themes use the colours of the
+[UCL visual guidelines](https://www.ucl.ac.uk/brand-and-experience/brand/visual-guidelines/colour)
+and only the pairs of text and background colour listed there as accessible.
+The trace colours of the four new themes stay distinguishable with red-green
+colour blindness; Classic keeps the original ones, in which traces 2 and 3 (red
+and green) do not.
+
+**Changing a theme.** *View > Appearance...* opens a window that can stay open
+beside the main window:
+
+![Appearance window](docs/images/appearance_window.png)
+
+* Click a colour to change it. The whole program follows at once, so open the tab
+  you care about (or detach the feedback window) and adjust while looking at it.
+* *Traces* are the colours of probes and channels in order; *Newest stimulus* the
+  colours of the highlighted evoked potential; *Noise map* the scale from low to
+  high RMS.
+* *Subject feedback* also sets the **cursor** (circle, star, diamond...), its
+  size and the thickness of the target and force lines.
+* *Colour the windows, buttons and tabs*, unticked, keeps the standard grey
+  windows and applies the theme only to the plots, the start / stop buttons and
+  the subject feedback.
+* Under the colours, the window says whether everything can be read: text with
+  too little contrast, faint lines, and lines that look alike with red-green
+  colour blindness are listed there. These are warnings, not limits.
+* **Built-in themes are never altered.** The first change makes a copy called
+  "My UCL" (or "My Paediatric"...), which becomes the chosen theme; *Copy as my
+  theme* does the same without changing anything. *Rename...* and *Delete* work
+  on your own themes.
+* **Sharing.** *Export...* saves the chosen theme to a `.json` file; *Import...*
+  on another computer adds it to the themes there.
+* **Text size and font** apply to the whole program from its next start.
+
+**Where this is kept.** In `appearance.json`, one per user of the computer:
+`%APPDATA%\NovecentoGUI` on Windows, `~/.config/NovecentoGUI` elsewhere. It is
+outside the program folder, so it survives an update. To go back to the original
+state, delete that file. Recordings and configuration files do not depend on
+the theme.
+
 ---
 
 ## Output file format
@@ -513,7 +577,7 @@ Install Python from python.org and tick **Add python.exe to PATH**. The
 
 | Version | Date | In short |
 |---|---|---|
-| **1.1.0** | 2026-12-15 | Noise check tab, RMS beside each streamed channel, newest evoked potential highlighted, selectable saved file layout (`EMG_MATRICE1`…, `fsamp`, amplifier settings), force target types (triangle, straight line, noise), three fixes. Modified version, made in a fork |
+| **1.1.0** | 2026-12-15 | Noise check tab, RMS beside each streamed channel, newest evoked potential highlighted, selectable saved file layout (`EMG_MATRICE1`…, `fsamp`, amplifier settings), force target types (triangle, straight line, noise), colour themes for the whole program (UCL, UCL pale purple, UCL dark purple, Paediatric, Classic) with an Appearance window to change and share them, three fixes. Modified version, made in a fork |
 | 1.0.0 | 2026-12-15 | First public version, by Alejandro Pascual Valdunciel |
 
 The full list for each version is in [CHANGELOG.md](CHANGELOG.md).
@@ -560,6 +624,9 @@ novecento_gui/
                                      channel noise
   data/                              data chunks, recording buffer, .mat / .pkl writer
   gui/                               main window, the 5 tabs, recording panel, feedback window
+  gui/themes.py                      colour themes, their checks, the user's appearance settings file
+  gui/style.py                       applies a theme: palette, style sheet, plot colours
+  gui/appearance_dialog.py           the Appearance window
 tests/                               protocol, end-to-end and GUI tests
 docs/make_figures.py                 draws the pictures of this README with the simulator
 packaging/                           PyInstaller recipe for the Windows .exe
@@ -576,8 +643,14 @@ python tests/test_noise_check.py   # per-channel RMS (live and rest check) again
 python tests/test_save_layout.py   # file layouts (Data / EMG_MATRICE1..., shape, unit, cell) and Info.amplifier
 python tests/test_matlab_random.py # random numbers identical to MATLAB's rng(seed); randn / rand
 python tests/test_force_targets.py # target types; noise target against the MATLAB feedback tool's values
+python tests/test_themes.py        # themes: colours readable, theme files, the settings file (no window)
 python tests/test_gui_smoke.py     # the whole GUI with the simulator; screenshots in tests/screenshots
+python tests/test_gui_themes.py    # every theme applied while streaming; the Appearance window
 ```
+
+The tests never read or write your own appearance settings: they use the default
+theme and a temporary folder. To add a built-in theme, add it to `BUILT_IN` in
+`novecento_gui/gui/themes.py`; `test_themes.py` then checks its colours.
 
 ### Building the Windows `.exe`
 
@@ -601,8 +674,8 @@ a temporary folder at every start, which antivirus software rescans each time.
    section at the top of `CHANGELOG.md` listing what changed, and the version line
    and table of this README.
 3. Run the tests (above). If a tab looks different, draw the pictures of this
-   README again: `python docs/make_figures.py` (about two minutes, nothing
-   appears on screen).
+   README again: `python docs/make_figures.py` (about two and a half minutes,
+   nothing appears on screen).
 4. Commit, tag and publish:
 
    ```bash

@@ -88,6 +88,7 @@ class StreamingTab(QtWidgets.QWidget):
         self._display_filters: dict = {}
         self._probe_plots: dict = {}      # input index -> (PlotWidget, PlotDataItem)
         self._aux_curves: list = []
+        self._aux_labels: list = []       # row labels of the AUX panel
         self._build_ui()
         self._timer = QtCore.QTimer(self)
         self._timer.timeout.connect(self._refresh_plots)
@@ -175,9 +176,24 @@ class StreamingTab(QtWidgets.QWidget):
         self.plot_splitter.setStretchFactor(1, 1)
 
         layout = QtWidgets.QHBoxLayout(self)
+        self._controls = controls
         controls.setFixedWidth(controls.sizeHint().width())   # no clipped labels with large fonts
         layout.addWidget(controls)
         layout.addWidget(self.plot_splitter, 1)
+
+    def apply_theme(self) -> None:
+        """Colours of the current theme on the plots that exist (called by the main window
+        when the theme changes). Nothing is rebuilt: the traces keep running."""
+        for i, (widget, curve) in enumerate(self._probe_plots.values()):
+            style.restyle_plot(widget)
+            curve.setPen(pg.mkPen(style.trace_color(i), width=1))
+        self.aux_widget.setBackground(style.PLOT_BACKGROUND)
+        for label in self._aux_labels:
+            label.setText(label.text, color=style.PLOT_FOREGROUND)
+        for row, (_key, plot, curve) in enumerate(self._aux_curves):
+            style.restyle_plot(plot)
+            curve.setPen(pg.mkPen(style.trace_color(row + 3), width=1.5))
+        self._controls.setFixedWidth(self._controls.sizeHint().width())
 
     # =======================================================================
     # Configuration
@@ -246,6 +262,7 @@ class StreamingTab(QtWidgets.QWidget):
 
         self.aux_widget.clear()
         self._aux_curves = []
+        self._aux_labels = []
         cfg = self.config
         aux_rows = [(a.display_label, a.index) for a in cfg.enabled_aux_channels()]
         if cfg.trigger.source != TRIGGER_SOURCE_NONE:
@@ -254,8 +271,9 @@ class StreamingTab(QtWidgets.QWidget):
         for row, (label, key) in enumerate(aux_rows):
             # Horizontal label to the left of each row (a rotated axis label does
             # not fit in the thin AUX rows)
-            self.aux_widget.addLabel(label, row=row, col=0, size=f"{style.PLOT_LABEL_PT}pt",
-                                     color=style.PLOT_FOREGROUND, justify="right")
+            self._aux_labels.append(self.aux_widget.addLabel(
+                label, row=row, col=0, size=f"{style.PLOT_LABEL_PT}pt", color=style.PLOT_FOREGROUND,
+                justify="right"))
             plot = self.aux_widget.addPlot(row=row, col=1)
             style.compact_plot(plot)
             plot.getAxis("left").enableAutoSIPrefix(False)

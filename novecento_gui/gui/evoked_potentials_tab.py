@@ -61,6 +61,7 @@ class EvokedPotentialsTab(QtWidgets.QWidget):
         self._average_curves: list = []      # one curve per channel in the average plot
         self._next_slot = 0                  # subplot that receives the next stimulus
         self._specs: list[EvokedChannelSpec] = []
+        self._average_summary = None         # (number of stimuli, p2p of the average) shown in its title
         self._build_ui()
         processor.response_ready.connect(self._on_response_ready)
         processor.averages_reset.connect(self._clear_plots)
@@ -168,8 +169,8 @@ class EvokedPotentialsTab(QtWidgets.QWidget):
         scroll = QtWidgets.QScrollArea()
         scroll.setWidgetResizable(True)
         scroll.setWidget(controls)
-        # Width from the content (avoids clipped widgets at high DPI)
-        scroll.setFixedWidth(controls.sizeHint().width() + scroll.verticalScrollBar().sizeHint().width() + 8)
+        self._controls, self._controls_scroll = controls, scroll
+        self._fit_controls_width()
         scroll.setHorizontalScrollBarPolicy(QtCore.Qt.ScrollBarAlwaysOff)
 
         # Top: N rotating stimulus subplots. Bottom: running averages (all channels overlaid)
@@ -184,6 +185,25 @@ class EvokedPotentialsTab(QtWidgets.QWidget):
         layout = QtWidgets.QHBoxLayout(self)
         layout.addWidget(scroll)
         layout.addWidget(right, 1)
+
+    def _fit_controls_width(self) -> None:
+        """Width of the settings column from its content (avoids clipped widgets at high DPI)."""
+        scroll = self._controls_scroll
+        scroll.setFixedWidth(self._controls.sizeHint().width() + scroll.verticalScrollBar().sizeHint().width() + 8)
+
+    def apply_theme(self) -> None:
+        """Colours of the current theme on the plots that exist (called by the main window
+        when the theme changes). The stimuli on screen stay."""
+        self.stimulus_plots.setBackground(style.PLOT_BACKGROUND)
+        style.restyle_plot(self.average_plot)
+        newest = (self._next_slot - 1) % len(self._slots) if self._slots else None
+        for i, slot in enumerate(self._slots):
+            style.restyle_plot(slot["plot"])
+            self._style_slot(slot, newest=i == newest and slot["p2p"] is not None)
+        for ch, curve in enumerate(self._average_curves):
+            curve.setPen(pg.mkPen(style.trace_color(ch), width=2.5))
+        self._show_average_title()
+        self._fit_controls_width()
 
     # =======================================================================
     # Channel table
@@ -205,6 +225,7 @@ class EvokedPotentialsTab(QtWidgets.QWidget):
             widgets["probe"].addItem(probe.display_label, probe.input_index)
         widgets["type"].addItems([MONOPOLAR, VIRTUAL_BIPOLAR])
         widgets["remove"].setFixedWidth(24)
+        style.set_role(widgets["remove"], "compact")
         widgets["probe"].currentIndexChanged.connect(lambda _i, w=widgets: self._update_row_limits(w))
         widgets["type"].currentIndexChanged.connect(lambda _i, w=widgets: self._update_row_limits(w))
         widgets["remove"].clicked.connect(lambda _c, w=widgets: self._remove_row(w))
@@ -302,6 +323,7 @@ class EvokedPotentialsTab(QtWidgets.QWidget):
         self._slots = []
         self._average_curves = []
         self._next_slot = 0
+        self._average_summary = None
         self._specs = list(specs)
         s = self._settings()
         n_slots = int(self.combo_slots.currentData())
@@ -349,7 +371,7 @@ class EvokedPotentialsTab(QtWidgets.QWidget):
             plot.setLabel("bottom", "Time from trigger (ms)")
         plot.addItem(pg.LinearRegionItem((s.p2p_start_ms, s.p2p_end_ms), movable=False,
                                          brush=pg.mkBrush(*style.EVOKED_WINDOW_BRUSH)))
-        plot.addItem(pg.InfiniteLine(0, angle=90, pen=pg.mkPen("#888888", style=QtCore.Qt.DashLine)))
+        plot.addItem(pg.InfiniteLine(0, angle=90, pen=pg.mkPen(style.EVOKED_TRIGGER_LINE, style=QtCore.Qt.DashLine)))
         plot.setXRange(-s.pre_trigger_ms, s.post_trigger_ms, padding=0)
 
     def _all_epoch_plots(self) -> list[pg.PlotItem]:
@@ -376,7 +398,17 @@ class EvokedPotentialsTab(QtWidgets.QWidget):
             slot["plot"].setTitle(f"subplot {i + 1} - waiting for stimulus")
         for curve in self._average_curves:
             curve.setData([], [])
-        self.average_plot.setTitle("Average - waiting for stimulus")
+        self._average_summary = None
+        self._show_average_title()
+
+    def _show_average_title(self) -> None:
+        """Title of the average plot: number of stimuli and peak-to-peak of every channel."""
+        if self._average_summary is None:
+            self.average_plot.setTitle("Average - waiting for stimulus")
+            return
+        count, p2p = self._average_summary
+        colors = [style.trace_color(ch) for ch in range(len(p2p))]
+        self.average_plot.setTitle(f"Average of {count} stimuli - {self._p2p_html(p2p, colors)}")
 
     @staticmethod
     def _p2p_html(values: np.ndarray, colors: list[str] | None = None) -> str:
@@ -441,7 +473,6 @@ class EvokedPotentialsTab(QtWidgets.QWidget):
         slot["stimulus_number"] = response.stimulus_number
         slot["p2p"] = np.array(response.p2p[:n_ch], dtype=float)
         self._style_slot(slot, newest=True)          # newest: purple traces + title banner
-        average_colors = [style.trace_color(ch) for ch in range(n_ch)]
-        self.average_plot.setTitle(f"Average of {response.stimulus_number} stimuli - "
-                                   f"{self._p2p_html(response.p2p_average[:n_ch], average_colors)}")
+        self._average_summary = (response.stimulus_number, np.array(response.p2p_average[:n_ch], dtype=float))
+        self._show_average_title()
         self._next_slot = (self._next_slot + 1) % len(self._slots)

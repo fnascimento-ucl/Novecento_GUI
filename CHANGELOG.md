@@ -22,8 +22,10 @@ copy (fork) of his repository, [fnascimento-ucl/Novecento_GUI](https://github.co
 of the original repository and has not been reviewed by its author. The changes were
 designed and written with the help of Claude (Anthropic's AI assistant).
 
-New features are options: with the default settings the program behaves as in 1.0.0
-and saved files keep every variable they had (they gain a few, listed under *Saved file*).
+With the default settings the program acquires and saves data as in 1.0.0, and saved
+files keep every variable they had (they gain a few, listed under *Saved file*). What
+looks different from the start is the colour theme: UCL by default, with
+*View > Theme > Classic* for the original look.
 
 ### Added
 
@@ -52,10 +54,42 @@ and saved files keep every variable they had (they gain a few, listed under *Sav
   uses the same random numbers, so a seed gives the same target in both programs
   (compared with MATLAB R2026b). The two settings built into that tool are available
   as ready-made settings.
+* **Colour themes for the whole program.** *View > Theme* changes the colours of the
+  windows, tabs, buttons, plots and subject feedback at once, also while streaming or
+  recording (nothing is rebuilt, the traces keep running). Five built-in themes:
+  * **UCL** (the default): white layout, dark purple text and header, bright purple for
+    what is selected; the subject feedback is dark purple with a mid purple target and a
+    heritage blue force line.
+  * **UCL pale purple**: the same on a pale purple background.
+  * **UCL dark purple**: dark layout for a dim room, mid purple for what is selected,
+    heritage blue highlights.
+  * **Paediatric**: bright and friendly, rounder buttons; on the subject's screen a
+    pink star follows a thick yellow path across a night-blue background.
+  * **Classic**: the original look (version 1.0.0).
+
+  The UCL themes use the colours of the
+  [UCL visual guidelines](https://www.ucl.ac.uk/brand-and-experience/brand/visual-guidelines/colour)
+  and only the pairs of text and background colour that the guidelines list as accessible.
+* **Appearance window** (*View > Appearance...*). Every colour of a theme can be changed
+  (interface, plots, traces, newest-stimulus highlight, noise map scale, subject
+  feedback), as well as the shape and size of the feedback cursor, the thickness of the
+  feedback lines and the roundness of the buttons. Changes show at once in the whole
+  program. Built-in themes are never altered: the first change makes a copy ("My UCL").
+  Own themes can be renamed, deleted, and saved to / loaded from a `.json` file to use
+  the same look on another computer.
+* **Checks of the colours.** The Appearance window says when text has too little
+  contrast with its background, when a trace or feedback line is faint, when two lines
+  look alike with red-green colour blindness, and when the noise map scale does not
+  get steadily darker (or lighter).
+* **Text size and font** of the whole program (85 % to 150 %), used from the next start.
+* **Settings file.** The chosen theme, the text size and the user's own themes are kept
+  per user in `appearance.json` (Windows: `%APPDATA%\NovecentoGUI`), not in the program
+  folder, so they survive an update of the program. Tests and `docs/make_figures.py`
+  never read or write that file.
 * `processing/matlab_random.py`: normal random numbers identical to MATLAB's
   `rng(seed); randn`.
 * Tests: `test_noise_check.py`, `test_save_layout.py`, `test_matlab_random.py`,
-  `test_force_targets.py`.
+  `test_force_targets.py`, `test_themes.py`, `test_gui_themes.py`.
 * This change log, and a *Versions* section in the README.
 * README: credit to the original author at the top, *What is new in version 1.1.0*,
   *About this version*, and new pictures of every tab. `docs/make_figures.py` draws
@@ -77,6 +111,18 @@ and saved files keep every variable they had (they gain a few, listed under *Sav
 
 ### Changed
 
+* **The default look is the UCL theme.** Choose *View > Theme > Classic* for the
+  original look.
+* **New trace colours in the new themes.** Eight colours chosen to stay apart with
+  red-green colour blindness and to be visible on the plot background. Classic keeps
+  the ten colours of 1.0.0, in which traces 2 and 3 (red and green) are hard to tell
+  apart with red-green colour blindness; the Appearance window says so.
+* **Colour scale of the noise map** is part of the theme (purple in the UCL themes and
+  Classic, blue in Paediatric, reversed on the dark theme so that high values stand out).
+* **Start recording** is green as soon as streaming starts (before, only after a first
+  recording), and start / stop buttons are greyed when they cannot be used.
+* In Classic, the trajectory preview line is a darker shade of the target colour (it
+  was orange).
 * The group *Trapezoidal trajectory* of the Force feedback tab is now *Target
   trajectory* and starts with the *Target type* list.
 * In the whole-trial feedback view a target with thousands of points (noise) is drawn

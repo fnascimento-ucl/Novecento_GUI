@@ -7,10 +7,15 @@ Run from the project root, with the environment active:
 
 It opens the program with the simulated device, goes through every tab (setup,
 streaming, a trapezoid and a noise force target, the detached feedback window,
-evoked potentials, noise rest check) and saves a picture of each. Nothing appears
-on screen: the windows are drawn in memory (Qt.WA_DontShowOnScreen). It takes
-about two minutes. Run it again when a version changes how a tab looks, so the
-README shows the program as it is (see "Making a new version" in the README).
+evoked potentials, noise rest check) and saves a picture of each, then one picture
+with every built-in theme side by side and one of the Appearance window. Nothing
+appears on screen: the windows are drawn in memory (Qt.WA_DontShowOnScreen). It
+takes about two and a half minutes. Run it again when a version changes how a tab
+looks, so the README shows the program as it is (see "Making a new version" in
+the README).
+
+The pictures use the default theme, whatever theme is chosen on this computer:
+the appearance settings of the user are neither read nor changed.
 
 The pictures have the pixel size of the screen scaling of the computer that makes
 them (3000 x 1900 at 200 %, 1500 x 950 at 100 %). The recording folder is shown as
@@ -24,15 +29,19 @@ import traceback
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
+os.environ["NOVECENTO_GUI_SETTINGS_DIR"] = tempfile.mkdtemp(prefix="novecento_figures_settings_")
 
-from PyQt5 import QtCore, QtWidgets  # noqa: E402
+from PyQt5 import QtCore, QtGui, QtWidgets  # noqa: E402
 
-from novecento_gui.gui import force_feedback_window, style  # noqa: E402
+from novecento_gui.gui import force_feedback_window, style, themes  # noqa: E402
+from novecento_gui.gui.appearance_dialog import AppearanceDialog  # noqa: E402
 from novecento_gui.gui.main_window import MainWindow  # noqa: E402
 
 IMAGES = os.path.join(ROOT, "docs", "images")
 WINDOW_SIZE = (1500, 950)             # main window, in screen-independent pixels
 FEEDBACK_WINDOW_SIZE = (1280, 720)    # detached feedback window
+GALLERY_WINDOW_SIZE = (900, 640)      # main window in the picture of all themes (smaller: text stays readable)
+GALLERY_CELL_WIDTH = 1200             # pixels of one theme in that picture
 ERRORS = []
 
 
@@ -60,6 +69,41 @@ def set_values(pairs):
         box.setValue(value)
 
 
+def save_gallery(cells, name, columns=2):
+    """One picture from several: ``cells`` is a list of (caption, grabbed picture)."""
+    gap, caption_height = 36, 64
+    images = []
+    for _caption, picture in cells:
+        image = picture.toImage()
+        image.setDevicePixelRatio(1.0)
+        images.append(image.scaledToWidth(min(GALLERY_CELL_WIDTH, image.width()), QtCore.Qt.SmoothTransformation))
+    cell_width = max(image.width() for image in images)
+    cell_height = max(image.height() for image in images)
+    rows = -(-len(cells) // columns)
+    gallery = QtGui.QImage(columns * cell_width + (columns + 1) * gap,
+                           rows * (cell_height + caption_height) + (rows + 1) * gap, QtGui.QImage.Format_RGB32)
+    gallery.fill(QtGui.QColor("#ffffff"))
+    painter = QtGui.QPainter(gallery)
+    font = QtGui.QFont()
+    font.setPixelSize(34)
+    font.setBold(True)
+    painter.setFont(font)
+    for i, ((caption, _picture), image) in enumerate(zip(cells, images)):
+        x = gap + (i % columns) * (cell_width + gap)
+        y = gap + (i // columns) * (cell_height + caption_height + gap)
+        painter.setPen(QtGui.QColor("#303030"))
+        painter.drawText(QtCore.QRect(x, y, cell_width, caption_height - 12),
+                         QtCore.Qt.AlignLeft | QtCore.Qt.AlignVCenter, caption)
+        top = y + caption_height + (cell_height - image.height()) // 2
+        painter.drawImage(x + (cell_width - image.width()) // 2, top, image)
+        painter.setPen(QtGui.QColor("#b0b0b0"))
+        painter.drawRect(x + (cell_width - image.width()) // 2, top, image.width() - 1, image.height() - 1)
+    painter.end()
+    path = os.path.join(IMAGES, name)
+    assert gallery.save(path), f"could not write {path}"
+    print(f"{name:28s} {gallery.width()} x {gallery.height()}  {os.path.getsize(path) / 1024:5.0f} kB")
+
+
 def main():
     sys.excepthook = excepthook
     # Same attributes and style as main.py
@@ -82,7 +126,8 @@ def main():
 
     force_feedback_window.ForceFeedbackWindow.show = show_hidden
 
-    win = MainWindow(start_simulated=True)
+    win = MainWindow(start_simulated=True)        # appearance settings in memory only
+    assert win.appearance.path is None and style.current_theme.name == themes.DEFAULT_THEME
     win.setAttribute(QtCore.Qt.WA_DontShowOnScreen, True)
     win.resize(*WINDOW_SIZE)
     win.show()
@@ -176,6 +221,38 @@ def main():
     save(win, "force_noise_target.png")
     ft._stop_trajectory()
     wait(0.8)
+
+    # ---- Appearance window (View > Appearance...), with the default theme chosen
+    dialog = AppearanceDialog(win.appearance, win)
+    dialog.setAttribute(QtCore.Qt.WA_DontShowOnScreen, True)
+    dialog.show()
+    dialog.resize(dialog.sizeHint().width() + 30, 890)
+    wait(0.5)
+    save(dialog, "appearance_window.png")
+    dialog.close()
+
+    # ---- Every built-in theme, on the same trapezoid, in one picture
+    ft.combo_shape.setCurrentIndex(ft.combo_shape.findData("trapezoid"))
+    ft.combo_traj_view.setCurrentIndex(ft.combo_traj_view.findData("scroll"))
+    win.resize(*GALLERY_WINDOW_SIZE)
+    wait_until(120.0)
+    ft._start_trajectory()
+    wait_until(132.0)                            # on the plateau until 140 s
+    pictures = {}
+    for name in sorted(themes.BUILT_IN, key=lambda n: n == "Paediatric"):      # Paediatric last
+        win.set_theme(name)
+        wait(0.7)
+        pictures[name] = win.grab()
+    ft.detach_feedback()                         # what the child sees
+    ft.feedback_window.resize(*FEEDBACK_WINDOW_SIZE)
+    wait_until(137.5)
+    pictures["Paediatric: the subject's screen"] = ft.feedback_window.grab()
+    ft.feedback_window.close()
+    order = list(themes.BUILT_IN) + ["Paediatric: the subject's screen"]
+    save_gallery([(name, pictures[name]) for name in order], "themes.png")
+    ft._stop_trajectory()
+    win.set_theme(themes.DEFAULT_THEME)
+    wait(0.5)
 
     win.controller.stop_streaming()
     wait(0.3)
