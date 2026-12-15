@@ -10,9 +10,18 @@ EMG display tabs.
 * Offset        : typed in, or measured as the mean during N s of rest
 * MVC           : typed in, or "Record MVC": maximum (offset removed, 50 ms
                   smoothing) during the next 5 s (configurable)
-* Trajectory    : trapezoid (target %MVC, rest start, ramp up, plateau,
-                  ramp down, rest end, repetitions) with preview
-                  "Start trajectory" can also start a recording of the same length
+* Trajectory    : "Target type" selects the shape; only the settings of that shape are shown.
+                    trapezoid      target %MVC, rest start, ramp up, plateau, ramp down,
+                                   rest end, repetitions (the default, as before)
+                    triangle       the same without plateau
+                    straight line  level and duration
+                    noise          random fluctuations around the level: variability (SD),
+                                   cut-off frequency, duration, seed, steady time before/after,
+                                   plus ramps and rests. Same target as the lab's MATLAB
+                                   feedback tool for the same settings and seed; its two
+                                   built-in settings are in "Ready-made setting".
+                  All with preview. "Start trajectory" can also start a recording of the
+                  same length.
 * Feedback      : ONE dark feedback panel (FeedbackPanel). It is docked in this tab
                   and can be DETACHED into its own window ("Detach feedback panel")
                   to move it to the subject's screen (F11 full screen) while the
@@ -42,14 +51,17 @@ from ..config.acquisition_config import AcquisitionConfig
 from ..data.data_chunk import ProcessedChunk
 from ..processing import filters
 from ..processing.downsampling import StreamDecimator, decimation_factor
-from ..processing.force_processing import (ForceProcessor, TrapezoidParameters,
-                                           build_trapezoid_breakpoints)
+from ..processing.force_processing import (MATLAB_NOISE_SETTINGS, SHAPE_LINE, SHAPE_NOISE,
+                                           SHAPE_TRAPEZOID, TARGET_SHAPES, ForceProcessor,
+                                           TrajectoryParameters, build_trajectory_breakpoints)
 from ..processing.ring_buffer import RingBuffer
 from . import style
 from .force_feedback_window import FeedbackPanel, ForceFeedbackPlot, ForceFeedbackWindow
 
 FEEDBACK_RATE_HZ = 100           # samples per second used for the feedback display
 HISTORY_S = 600                  # force history kept for display (10 min)
+CUSTOM_NOISE_SETTING = "Custom"  # shown when the noise settings match none of the ready-made ones
+MAX_SEED_IN_BOX = 2147483647     # largest whole number a Qt spin box holds
 
 
 class ForceFeedbackTab(QtWidgets.QWidget):
@@ -76,7 +88,7 @@ class ForceFeedbackTab(QtWidgets.QWidget):
         self._timer = QtCore.QTimer(self)
         self._timer.timeout.connect(self._refresh)
         self._timer.start(33)                    # ~30 fps, smooth feedback
-        self._update_trajectory_preview()
+        self._on_shape_changed()                 # shows the rows of the selected shape + preview
 
     # =======================================================================
     # UI
@@ -184,8 +196,18 @@ class ForceFeedbackTab(QtWidgets.QWidget):
         return group
 
     def _build_trajectory_group(self) -> QtWidgets.QGroupBox:
-        group = QtWidgets.QGroupBox("Trapezoidal trajectory")
+        group = QtWidgets.QGroupBox("Target trajectory")
         form = QtWidgets.QFormLayout(group)
+        self.trajectory_form = form
+        self.combo_shape = QtWidgets.QComboBox()
+        for value, text in TARGET_SHAPES.items():
+            self.combo_shape.addItem(text, value)
+        self.combo_shape.setToolTip(
+            "Trapezoid: rest, ramp up, plateau, ramp down, rest.\n"
+            "Triangle: the same without plateau.\n"
+            "Straight line: one constant level.\n"
+            "Noise: random fluctuations around the level, between two ramps. Same target as the\n"
+            "lab's MATLAB feedback tool for the same settings and seed.")
         self.spin_target = style.make_spinbox(20.0, 0.0, 200.0, 5.0, 1, "%MVC")
         self.spin_rest_start = style.make_spinbox(5.0, 0.0, 600.0, 1.0, 1, "s")
         self.spin_ramp_up = style.make_spinbox(5.0, 0.0, 600.0, 1.0, 1, "s")
@@ -194,9 +216,37 @@ class ForceFeedbackTab(QtWidgets.QWidget):
         self.spin_rest_end = style.make_spinbox(5.0, 0.0, 600.0, 1.0, 1, "s")
         self.spin_repetitions = QtWidgets.QSpinBox()
         self.spin_repetitions.setRange(1, 50)
+        # Noise target only
+        self.combo_noise_setting = QtWidgets.QComboBox()
+        self.combo_noise_setting.addItem(CUSTOM_NOISE_SETTING)
+        self.combo_noise_setting.addItems(list(MATLAB_NOISE_SETTINGS))
+        self.combo_noise_setting.setToolTip(
+            "The two noise settings built into the MATLAB feedback tool (its parameter 1 or 2).\n"
+            "Choosing one fills in level, ramps, steady time, duration, SD, cut-off and seed;\n"
+            "the rests are left as they are.")
+        self.spin_noise_hold = style.make_spinbox(1.0, 0.0, 60.0, 0.5, 1, "s")
+        self.spin_noise_hold.setToolTip("Steady level between each ramp and the fluctuations (1 s in the MATLAB tool).")
+        self.spin_noise_duration = style.make_spinbox(30.0, 1.0, 600.0, 5.0, 1, "s")
+        self.spin_noise_duration.setToolTip("Duration of the fluctuating part\n"
+                                            "(exactly 0.02 s less, as in the MATLAB tool).")
+        self.spin_noise_sd = style.make_spinbox(1.0, 0.0, 100.0, 0.5, 2, "%MVC")
+        self.spin_noise_sd.setToolTip("Standard deviation of the fluctuations around the target level:\n"
+                                      "how high and low they go.")
+        self.spin_noise_cutoff = style.make_spinbox(1.5, 0.1, 20.0, 0.5, 2, "Hz")
+        self.spin_noise_cutoff.setToolTip("The fluctuations contain only frequencies below this value.\n"
+                                          "Lower = slower and smoother, higher = faster and rougher.")
+        self.spin_noise_seed = QtWidgets.QSpinBox()
+        self.spin_noise_seed.setRange(0, MAX_SEED_IN_BOX)
+        self.spin_noise_seed.setValue(8)
+        self.spin_noise_seed.setKeyboardTracking(False)
+        self.spin_noise_seed.setToolTip("Whole number that selects the random fluctuations.\n"
+                                        "The same seed always gives the same target, here and in the MATLAB tool.")
         for box in (self.spin_target, self.spin_rest_start, self.spin_ramp_up, self.spin_plateau,
-                    self.spin_ramp_down, self.spin_rest_end, self.spin_repetitions):
+                    self.spin_ramp_down, self.spin_rest_end, self.spin_repetitions, self.spin_noise_hold,
+                    self.spin_noise_duration, self.spin_noise_sd, self.spin_noise_cutoff, self.spin_noise_seed):
             box.valueChanged.connect(self._update_trajectory_preview)
+        self.combo_shape.currentIndexChanged.connect(self._on_shape_changed)
+        self.combo_noise_setting.activated.connect(self._on_noise_setting_chosen)
         self.label_total = QtWidgets.QLabel("")
         self.check_record_with_trajectory = QtWidgets.QCheckBox("Record during the trajectory (auto stop)")
         self.check_record_with_trajectory.setChecked(True)
@@ -208,18 +258,51 @@ class ForceFeedbackTab(QtWidgets.QWidget):
         self.button_stop_traj = QtWidgets.QPushButton("Stop / back to free view")
         self.button_start_traj.clicked.connect(self._start_trajectory)
         self.button_stop_traj.clicked.connect(self._stop_trajectory)
-        form.addRow("Target level:", self.spin_target)
-        form.addRow("Rest at start:", self.spin_rest_start)
-        form.addRow("Ramp up:", self.spin_ramp_up)
-        form.addRow("Plateau:", self.spin_plateau)
-        form.addRow("Ramp down:", self.spin_ramp_down)
-        form.addRow("Rest at end:", self.spin_rest_end)
-        form.addRow("Repetitions:", self.spin_repetitions)
-        form.addRow("Total duration:", self.label_total)
-        form.addRow(self.check_record_with_trajectory)
-        form.addRow(self.button_start_traj)
-        form.addRow(self.button_stop_traj)
+        # Every row of the group, in order (label text or None for a full-width row, widget).
+        # _layout_trajectory_rows puts in the form only the rows the selected shape uses.
+        self.label_plateau = QtWidgets.QLabel("Plateau:")
+        rows = [("Target type:", self.combo_shape), ("Ready-made setting:", self.combo_noise_setting),
+                ("Target level:", self.spin_target), ("Rest at start:", self.spin_rest_start),
+                ("Ramp up:", self.spin_ramp_up), (self.label_plateau, self.spin_plateau),
+                ("Steady before/after:", self.spin_noise_hold), ("Fluctuations for:", self.spin_noise_duration),
+                ("Variability (SD):", self.spin_noise_sd), ("Cut-off frequency:", self.spin_noise_cutoff),
+                ("Seed:", self.spin_noise_seed), ("Ramp down:", self.spin_ramp_down),
+                ("Rest at end:", self.spin_rest_end), ("Repetitions:", self.spin_repetitions),
+                ("Total duration:", self.label_total), (None, self.check_record_with_trajectory),
+                (None, self.button_start_traj), (None, self.button_stop_traj)]
+        self._trajectory_rows = []
+        for label, field in rows:
+            if isinstance(label, str):
+                label = QtWidgets.QLabel(label)
+            for widget in (label, field):
+                if widget is not None:
+                    widget.setParent(group)          # so a row left out of the form is not a window
+            self._trajectory_rows.append((label, field))
+        self._layout_trajectory_rows(set())          # all rows: the width of the column fits every shape
         return group
+
+    def _layout_trajectory_rows(self, hidden: set) -> None:
+        """Rebuild the form of the trajectory group without the rows of ``hidden`` widgets.
+
+        (Rows are taken out rather than hidden: a hidden row of a QFormLayout keeps its spacing.)
+        """
+        form = self.trajectory_form
+        while form.rowCount():
+            form.takeRow(0)                          # the widgets are kept
+        previous = None
+        for label, field in self._trajectory_rows:
+            visible = field not in hidden
+            if visible:
+                if label is None:
+                    form.addRow(field)
+                else:
+                    form.addRow(label, field)
+                if previous is not None:
+                    QtWidgets.QWidget.setTabOrder(previous, field)
+                previous = field
+            for widget in (label, field):
+                if widget is not None:
+                    widget.setVisible(visible)
 
     def _build_display_group(self) -> QtWidgets.QGroupBox:
         group = QtWidgets.QGroupBox("Feedback display")
@@ -266,9 +349,9 @@ class ForceFeedbackTab(QtWidgets.QWidget):
         """The feedback plot(s) to update (one panel, docked or detached)."""
         return [self.panel.plot]
 
-    def _set_trajectory_view(self, params: TrapezoidParameters) -> None:
+    def _set_trajectory_view(self, params: TrajectoryParameters) -> None:
         """Show ``params`` with the selected view (scrolling / whole trial)."""
-        t, y = build_trapezoid_breakpoints(params)
+        t, y = build_trajectory_breakpoints(params)
         for plot in self._plots():
             plot.set_trajectory_mode(t, y, view=self.combo_traj_view.currentData(),
                                      half_window_s=self.spin_half_window.value())
@@ -290,20 +373,67 @@ class ForceFeedbackTab(QtWidgets.QWidget):
             if plot.mode == "free":
                 plot.set_free_mode(self.spin_free_window.value(), target)
 
-    def _trajectory_parameters(self) -> TrapezoidParameters:
-        return TrapezoidParameters(
+    def _trajectory_parameters(self) -> TrajectoryParameters:
+        """The target as set in the boxes (the settings a shape does not use become 0)."""
+        shape = self.combo_shape.currentData()
+        return TrajectoryParameters(
             target_level=self.spin_target.value(), rest_start_s=self.spin_rest_start.value(),
             ramp_up_s=self.spin_ramp_up.value(), plateau_s=self.spin_plateau.value(),
             ramp_down_s=self.spin_ramp_down.value(), rest_end_s=self.spin_rest_end.value(),
-            repetitions=self.spin_repetitions.value())
+            repetitions=1 if shape == SHAPE_LINE else self.spin_repetitions.value(),
+            shape=shape, noise_sd=self.spin_noise_sd.value(), noise_cutoff_hz=self.spin_noise_cutoff.value(),
+            noise_duration_s=self.spin_noise_duration.value(), noise_hold_s=self.spin_noise_hold.value(),
+            noise_seed=self.spin_noise_seed.value())
+
+    def _on_shape_changed(self) -> None:
+        """Target type chosen: show only the settings that shape uses."""
+        shape = self.combo_shape.currentData()
+        noise, line = shape == SHAPE_NOISE, shape == SHAPE_LINE
+        shown = {self.spin_rest_start: not line, self.spin_ramp_up: not line, self.spin_ramp_down: not line,
+                 self.spin_rest_end: not line, self.spin_repetitions: not line,
+                 self.spin_plateau: shape in (SHAPE_TRAPEZOID, SHAPE_LINE),
+                 self.combo_noise_setting: noise, self.spin_noise_hold: noise, self.spin_noise_duration: noise,
+                 self.spin_noise_sd: noise, self.spin_noise_cutoff: noise, self.spin_noise_seed: noise}
+        self.label_plateau.setText("Duration:" if line else "Plateau:")
+        self._layout_trajectory_rows({field for field, visible in shown.items() if not visible})
+        self._update_trajectory_preview()
+
+    def _noise_setting_boxes(self, setting: dict) -> dict:
+        """Box -> value of one ready-made noise setting (MATLAB_NOISE_SETTINGS)."""
+        return {self.spin_target: setting["target_level"], self.spin_ramp_up: setting["ramp_s"],
+                self.spin_ramp_down: setting["ramp_s"], self.spin_noise_hold: setting["noise_hold_s"],
+                self.spin_noise_duration: setting["noise_duration_s"], self.spin_noise_sd: setting["noise_sd"],
+                self.spin_noise_cutoff: setting["noise_cutoff_hz"], self.spin_noise_seed: setting["noise_seed"]}
+
+    def _on_noise_setting_chosen(self, index: int) -> None:
+        """A ready-made noise setting was picked from the list: fill in its values."""
+        setting = MATLAB_NOISE_SETTINGS.get(self.combo_noise_setting.itemText(index))
+        if setting is not None:
+            for box, value in self._noise_setting_boxes(setting).items():
+                box.blockSignals(True)
+                box.setValue(value)
+                box.blockSignals(False)
+        self._update_trajectory_preview()
+
+    def _show_matching_noise_setting(self) -> None:
+        """Name of the ready-made setting the boxes currently match, else 'Custom'."""
+        name = CUSTOM_NOISE_SETTING
+        for candidate, setting in MATLAB_NOISE_SETTINGS.items():
+            if all(abs(box.value() - value) < 1e-9 for box, value in self._noise_setting_boxes(setting).items()):
+                name = candidate
+        self.combo_noise_setting.setCurrentIndex(self.combo_noise_setting.findText(name))
 
     def _update_trajectory_preview(self) -> None:
         params = self._trajectory_parameters()
-        t, y = build_trapezoid_breakpoints(params)
+        noise = params.shape == SHAPE_NOISE
+        if noise:
+            self._show_matching_noise_setting()
+        t, y = build_trajectory_breakpoints(params)
         self.trajectory_curve.setData(t, y)
-        self.label_total.setText(f"{params.total_duration_s:.1f} s")
+        self.label_total.setText(f"{params.total_duration_s:.2f} s" if noise else f"{params.total_duration_s:.1f} s")
         if not self.check_auto_y.isChecked():
-            self.spin_y_max.setValue(max(self.spin_y_max.value(), params.target_level * 1.5))
+            highest = max(params.target_level * 1.5, float(np.max(y)) * 1.1)
+            self.spin_y_max.setValue(max(self.spin_y_max.value(), highest))
 
     # =======================================================================
     # Public API (main_window)

@@ -26,13 +26,53 @@ FEEDBACK_TARGET = "#f5c242"        # trajectory to follow
 FEEDBACK_FORCE = "#4fc3f7"         # force produced by the subject
 FEEDBACK_CURSOR = "#ffffff"
 
+# --- UCL brand colours --------------------------------------------------------
+# Main palette of the UCL visual guidelines (hex codes "for web"):
+# https://www.ucl.ac.uk/brand-and-experience/brand/visual-guidelines/colour
+# Bright purple is the signature colour (accessible on white, or with white text
+# on it); mid purple is its substitute on dark purple backgrounds only.
+UCL_DARK_PURPLE = "#361a54"
+UCL_WHITE = "#fafafa"
+UCL_BRIGHT_PURPLE = "#993bff"
+UCL_MID_PURPLE = "#ba82ff"
+UCL_LIGHT_PURPLE = "#ddbdff"
+UCL_PALE_PURPLE = "#eedeff"
+UCL_HERITAGE_BLUE = "#30d6ff"
+
 # --- Evoked potentials -------------------------------------------------------
 EVOKED_CURRENT = "#1f77b4"
 EVOKED_HISTORY = (150, 150, 150, 90)
 EVOKED_AVERAGE = "#d62728"
 EVOKED_WINDOW_BRUSH = (255, 200, 0, 40)
+# Newest stimulus (highlighted subplot): traces in these colours, one per channel
+# (channels beyond the list keep their usual TRACE_COLORS), drawn thicker, and
+# the title on a filled banner. Older subplots use TRACE_COLORS and a plain title.
+EVOKED_NEWEST_COLORS = [UCL_BRIGHT_PURPLE, UCL_DARK_PURPLE, UCL_HERITAGE_BLUE, UCL_MID_PURPLE]
+EVOKED_NEWEST_TITLE_BACKGROUND = UCL_BRIGHT_PURPLE
+EVOKED_NEWEST_TITLE_TEXT = UCL_WHITE
+EVOKED_NEWEST_TITLE_PT = 11
+EVOKED_TRACE_WIDTH = 2
+EVOKED_NEWEST_TRACE_WIDTH = 3
 
-RECORDING_BUTTON_STYLE = "QPushButton { background-color: #c62828; color: white; font-weight: bold; }"
+# --- Noise check ----------------------------------------------------------------
+# Colour scale of the per-channel RMS map: one hue (the UCL purples), light = low,
+# dark = high, with lightness decreasing at every step. The scale runs from 0 to
+# NOISE_SCALE_THRESHOLDS x the threshold chosen in the tab.
+NOISE_SCALE_COLORS = [UCL_PALE_PURPLE, UCL_LIGHT_PURPLE, UCL_MID_PURPLE, UCL_BRIGHT_PURPLE, UCL_DARK_PURPLE]
+NOISE_SCALE_THRESHOLDS = 2.0
+NOISE_NO_DATA = "#ececec"               # cell / bar without a value
+# Channels above the threshold: red frame with a white ring around a smaller
+# cell, and a triangle before the value (never the colour alone).
+NOISE_OVER_THRESHOLD = "#c62828"
+NOISE_OVER_THRESHOLD_MARK = "▲"
+NOISE_TEXT_ON_LIGHT = "#1a1a1a"
+NOISE_TEXT_ON_DARK = "#ffffff"
+NOISE_CHANNEL_PT = 7                    # channel number inside a cell
+NOISE_VALUE_PT = 9                      # RMS value inside a cell
+NOISE_RESULT_BANNER_BACKGROUND = UCL_BRIGHT_PURPLE
+NOISE_RESULT_BANNER_TEXT = UCL_WHITE
+
+RECORDING_BUTTON_STYLE ="QPushButton { background-color: #c62828; color: white; font-weight: bold; }"
 IDLE_BUTTON_STYLE = "QPushButton { background-color: #2e7d32; color: white; font-weight: bold; }"
 
 
@@ -78,6 +118,18 @@ def compact_plot(plot, tick_pt: float = PLOT_TICK_PT, label_pt: float = PLOT_LAB
 
 def trace_color(index: int) -> str:
     return TRACE_COLORS[index % len(TRACE_COLORS)]
+
+
+def evoked_trace_color(index: int, newest: bool) -> str:
+    """Colour of channel ``index`` in an evoked-potential subplot.
+
+    The subplot holding the newest stimulus uses EVOKED_NEWEST_COLORS, the
+    others (and the average plot) the usual TRACE_COLORS.
+    Called by: evoked_potentials_tab.
+    """
+    if newest and index < len(EVOKED_NEWEST_COLORS):
+        return EVOKED_NEWEST_COLORS[index]
+    return trace_color(index)
 
 
 def make_spinbox(value: float, minimum: float, maximum: float, step: float = 1.0,

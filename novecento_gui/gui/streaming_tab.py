@@ -5,6 +5,13 @@ streaming_tab.py  -  TAB 2: live signal visualisation
 Shows the last N seconds of the selected probes (all channels stacked
 vertically, one column per probe) and of the recorded auxiliary channels.
 
+Noise beside the traces
+-----------------------
+The right axis of every probe shows the RMS of each channel in µV (last second),
+next to its trace. The values and the threshold are those of the Noise check tab
+(processing/noise_check.NoiseMonitor): full-rate signal, not affected by the
+display filters of this tab. Channels above the threshold are marked (▲, red).
+
 Performance strategy
 --------------------
 * Data are decimated for display only (default 500 Hz) with StreamDecimator.
@@ -13,6 +20,7 @@ Performance strategy
   per channel when there are 64-96 channels.
 * The plots are redrawn by a QTimer (10 Hz by default), independent of the
   rate at which chunks arrive (25 Hz).
+* The RMS values are rewritten twice per second only.
 
 Data input : on_chunk(ProcessedChunk)  <- controller.chunk_processed (main_window)
 Rebuild    : configure(AcquisitionConfig) <- controller.configuration_changed
@@ -21,26 +29,58 @@ Start/stop : set_streaming(bool)        <- controller.streaming_changed
 
 from __future__ import annotations
 
+import math
+import time
+
 import numpy as np
 import pyqtgraph as pg
-from PyQt5 import QtCore, QtWidgets
+from PyQt5 import QtCore, QtGui, QtWidgets
 
 from ..config.acquisition_config import AcquisitionConfig, TRIGGER_SOURCE_NONE
 from ..data.data_chunk import ProcessedChunk
 from ..processing import filters
 from ..processing.downsampling import StreamDecimator, decimation_factor
+from ..processing.noise_check import NoiseMonitor, format_uv
 from ..processing.ring_buffer import RingBuffer
 from . import style
 
 AUX_KEY = "aux"                 # key used in the probe list for the AUX panel
 MAX_WINDOW_S = 20.0
+NOISE_LABEL_PERIOD_S = 0.5      # the RMS values beside the traces are rewritten at this pace
+NOISE_LABEL_MIN_PT = 6.0        # smallest font used for them; below it, channels are skipped
+NOISE_LABEL_GAP_PX = 1.5        # free space kept between the values of two consecutive rows
+
+
+class ChannelValueAxis(pg.AxisItem):
+    """Right axis of a probe plot: one value per channel, next to its trace.
+
+    The values are ordinary tick labels (setTicks), so they stay aligned with
+    the traces. A label that starts with style.NOISE_OVER_THRESHOLD_MARK is
+    drawn in the over-threshold colour, the others in the normal text colour,
+    indented by the width of the mark so that all the numbers form one column.
+    """
+
+    def drawPicture(self, p, axisSpec, tickSpecs, textSpecs):  # noqa: N803 (pyqtgraph API)
+        mark = style.NOISE_OVER_THRESHOLD_MARK
+        font = self.style["tickFont"] if self.style["tickFont"] is not None else p.font()
+        indent = QtGui.QFontMetricsF(font).horizontalAdvance(mark + " ")
+        marked = [spec for spec in textSpecs if spec[2].startswith(mark)]
+        plain = [(rect.translated(indent, 0), flags, text)
+                 for rect, flags, text in textSpecs if not text.startswith(mark)]
+        super().drawPicture(p, axisSpec, tickSpecs, plain)
+        p.setPen(pg.mkPen(style.NOISE_OVER_THRESHOLD))
+        for rect, flags, text in marked:
+            p.drawText(rect, int(flags), text)
 
 
 class StreamingTab(QtWidgets.QWidget):
     """Tab 2 - live display of EMG and auxiliary channels."""
 
-    def __init__(self, parent=None):
+    def __init__(self, noise_monitor: NoiseMonitor | None = None, parent=None):
         super().__init__(parent)
+        self.noise_monitor = noise_monitor      # None: no RMS values beside the traces
+        self._noise_labels_time = 0.0           # time.monotonic() of the last rewrite
+        self._noise_label_pt: dict = {}         # input index -> font size in use
         self.config: AcquisitionConfig | None = None
         self.display_fs = 500
         self._buffers: dict = {}          # key (input index or AUX_KEY) -> RingBuffer
@@ -96,8 +136,19 @@ class StreamingTab(QtWidgets.QWidget):
         self.check_pause = QtWidgets.QCheckBox("Freeze display")
         for box in (self.check_bandpass, self.check_notch):
             box.toggled.connect(self._rebuild_display_filters)
+        self.check_noise = QtWidgets.QCheckBox("RMS beside each channel (µV)")
+        self.check_noise.setChecked(True)
+        self.check_noise.setToolTip(
+            "RMS of the last second of every channel, next to its trace.\n"
+            "Same measurement and threshold as the Noise check tab: full-rate signal,\n"
+            "not affected by the display filters above. It is noise only while the\n"
+            f"muscle is relaxed. ▲ red = above the threshold.\n"
+            "When the rows are too close, only every 2nd, 3rd... channel gets a value.")
+        self.check_noise.setVisible(self.noise_monitor is not None)
+        self.check_noise.toggled.connect(self._on_noise_toggled)
         form.addWidget(self.check_bandpass)
         form.addWidget(self.check_notch)
+        form.addWidget(self.check_noise)
         form.addWidget(self.check_pause)
         self.label_info = QtWidgets.QLabel("Configure and start streaming.")
         self.label_info.setWordWrap(True)
@@ -111,6 +162,12 @@ class StreamingTab(QtWidgets.QWidget):
         # Plot area: probes side by side on top, AUX below
         self.probe_splitter = QtWidgets.QSplitter(QtCore.Qt.Horizontal)
         self.aux_widget = pg.GraphicsLayoutWidget()
+        # The AUX rows are discarded and rebuilt at every streaming start (_create_plots).
+        # With Qt's default spatial index the scene can keep an entry of a discarded row,
+        # and the program then crashes at the next repaint (access violation, seen after
+        # Stop -> Start streaming in a large window). No index = nothing stale to keep; the
+        # scene holds a few dozen items, so the index is not needed for speed.
+        self.aux_widget.scene().setItemIndexMethod(QtWidgets.QGraphicsScene.NoIndex)
         self.plot_splitter = QtWidgets.QSplitter(QtCore.Qt.Vertical)
         self.plot_splitter.addWidget(self.probe_splitter)
         self.plot_splitter.addWidget(self.aux_widget)
@@ -151,13 +208,21 @@ class StreamingTab(QtWidgets.QWidget):
             widget.setParent(None)
             widget.deleteLater()
         self._probe_plots = {}
+        self._noise_label_pt = {}
         for i, probe in enumerate(self.config.active_probes()):
-            widget = pg.PlotWidget(title=probe.display_label)
+            widget = pg.PlotWidget(title=probe.display_label, axisItems={"right": ChannelValueAxis("right")})
             style.compact_plot(widget)
             widget.setLabel("bottom", "Time", "s")
             widget.showGrid(x=True, y=False, alpha=0.3)
             widget.setMouseEnabled(x=False, y=True)
             widget.getPlotItem().getAxis("left").setWidth(32)
+            # Right axis: RMS of every channel (filled by _update_noise_labels)
+            value_axis = widget.getPlotItem().getAxis("right")
+            value_axis.setStyle(tickLength=0)
+            value_axis.setGrid(False)
+            widget.setLabel("right", "RMS (µV)")
+            value_axis.setWidth(self._noise_axis_width())
+            widget.showAxis("right", self._noise_labels_wanted())
             curve = widget.plot(pen=pg.mkPen(style.trace_color(i), width=1), connect="finite")
             self.probe_splitter.addWidget(widget)
             self._probe_plots[probe.input_index] = (widget, curve)
@@ -237,6 +302,84 @@ class StreamingTab(QtWidgets.QWidget):
         self._timer.setInterval(int(1000 / self.combo_refresh.currentData()))
 
     # =======================================================================
+    # RMS values beside the traces
+    # =======================================================================
+    def _noise_labels_wanted(self) -> bool:
+        return self.noise_monitor is not None and self.check_noise.isChecked()
+
+    def _on_noise_toggled(self, _checked: bool) -> None:
+        for widget, _curve in self._probe_plots.values():
+            widget.showAxis("right", self._noise_labels_wanted())
+        self._update_noise_labels(force=True)
+
+    @staticmethod
+    def _noise_font(point_size: float) -> QtGui.QFont:
+        font = QtGui.QFont(QtWidgets.QApplication.font())
+        font.setPointSizeF(point_size)
+        return font
+
+    def _noise_axis_width(self) -> int:
+        """Room for the widest value in the largest font, plus the axis label."""
+        widest = f"{style.NOISE_OVER_THRESHOLD_MARK} 888.8"
+        text = QtGui.QFontMetricsF(self._noise_font(style.PLOT_TICK_PT)).horizontalAdvance(widest)
+        label = QtGui.QFontMetricsF(self._noise_font(style.PLOT_LABEL_PT)).height()
+        return int(math.ceil(text + label + 12))
+
+    @staticmethod
+    def _channel_number_step(n_channels: int) -> int:
+        """Every how many channels the left axis writes a channel number."""
+        return max(1, n_channels // 16)
+
+    def _noise_label_fit(self, row_px: float, number_step: int = 1) -> tuple:
+        """(font size in points, channel step) so that the values of consecutive rows do not touch.
+
+        ``row_px``: distance between two traces on screen. The font shrinks down to
+        NOISE_LABEL_MIN_PT; if that is still too large, only every ``step``-th channel
+        gets a value. ``number_step``: step of the channel numbers on the left axis; the
+        step is a divisor or a multiple of it, so that the numbered channels keep a value
+        (or, when even fewer fit, every value sits on a numbered channel).
+        """
+        cap_per_pt = QtGui.QFontMetricsF(self._noise_font(style.PLOT_TICK_PT)).capHeight() / style.PLOT_TICK_PT
+        step = 1
+        if row_px > 0 and (row_px - NOISE_LABEL_GAP_PX) / cap_per_pt < NOISE_LABEL_MIN_PT:
+            needed = int(math.ceil((NOISE_LABEL_MIN_PT * cap_per_pt + NOISE_LABEL_GAP_PX) / row_px))
+            divisors = [d for d in range(1, number_step + 1) if number_step % d == 0 and d >= needed]
+            step = divisors[0] if divisors else number_step * int(math.ceil(needed / number_step))
+        fitted = (step * row_px - NOISE_LABEL_GAP_PX) / cap_per_pt
+        size = min(float(style.PLOT_TICK_PT), max(NOISE_LABEL_MIN_PT, math.floor(fitted * 4) / 4))
+        return size, step
+
+    def _update_noise_labels(self, force: bool = False) -> None:
+        """Write the RMS of every channel on the right axis of its probe (twice per second)."""
+        if not self._noise_labels_wanted():
+            return
+        now = time.monotonic()
+        if not force and now - self._noise_labels_time < NOISE_LABEL_PERIOD_S:
+            return
+        self._noise_labels_time = now
+        rms = self.noise_monitor.live_rms_uv()
+        threshold = self.noise_monitor.threshold_uv
+        spacing = self.spin_spacing.value()
+        for idx, (widget, _curve) in self._probe_plots.items():
+            values = rms.get(idx)
+            if values is None or not widget.isVisible():
+                continue
+            n_ch = values.size
+            axis = widget.getPlotItem().getAxis("right")
+            size, step = self._noise_label_fit(widget.getPlotItem().vb.height() / (n_ch + 1),
+                                               self._channel_number_step(n_ch))
+            if size != self._noise_label_pt.get(idx):
+                self._noise_label_pt[idx] = size
+                axis.setStyle(tickFont=self._noise_font(size))
+            offsets = (n_ch - 1 - np.arange(n_ch)) * spacing
+            ticks = []
+            for ch in range(0, n_ch, step):
+                above = bool(np.isfinite(values[ch]) and values[ch] > threshold)
+                mark = f"{style.NOISE_OVER_THRESHOLD_MARK} " if above else ""
+                ticks.append((float(offsets[ch]), mark + format_uv(values[ch])))
+            axis.setTicks([ticks])
+
+    # =======================================================================
     # Streaming
     # =======================================================================
     def set_streaming(self, streaming: bool) -> None:
@@ -287,10 +430,11 @@ class StreamingTab(QtWidgets.QWidget):
             y = np.vstack([data + offsets[None, :], np.full((1, n_ch), np.nan)])
             x = np.append(t, np.nan)
             curve.setData(np.tile(x, n_ch), y.T.ravel(), connect="finite")
-            step = max(1, n_ch // 16)
+            step = self._channel_number_step(n_ch)
             widget.getPlotItem().getAxis("left").setTicks(
                 [[(offsets[ch], str(ch + 1)) for ch in range(0, n_ch, step)]])
             widget.setYRange(-spacing, n_ch * spacing, padding=0)
+        self._update_noise_labels()
         if self.aux_widget.isVisible() and self._aux_curves:
             data = self._buffers[AUX_KEY].get_last(n_window)
             if data.shape[0] >= 2:

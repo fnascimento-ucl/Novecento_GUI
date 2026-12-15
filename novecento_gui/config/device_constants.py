@@ -155,6 +155,7 @@ GAIN_TABLE_24_BIT = {          # HRES = 1
     2: (6, 0.0954),
     3: (8, 0.0715),
 }
+EMG_ADC_RANGE_V = 4.8          # ADC_RANGE of the formula above (saved in Info.amplifier)
 # Input range (mV) for each gain code, useful for the GUI tooltip
 INPUT_RANGE_MV_16_BIT = {0: 9.375, 1: 18.75, 2: 12.5, 3: 9.375}
 INPUT_RANGE_MV_24_BIT = {0: 1200.0, 1: 600.0, 2: 400.0, 3: 300.0}
@@ -168,6 +169,21 @@ def emg_lsb_millivolts(gain_code: int, high_resolution: bool) -> float:
     table = GAIN_TABLE_24_BIT if high_resolution else GAIN_TABLE_16_BIT
     _, lsb_microvolts = table[int(gain_code)]
     return lsb_microvolts * 1e-3
+
+
+def emg_gain(gain_code: int, high_resolution: bool) -> int:
+    """Preamplifier gain of a probe (the GAIN of the formula above).
+
+    Called by: data/data_saver (Info.amplifier).
+    """
+    table = GAIN_TABLE_24_BIT if high_resolution else GAIN_TABLE_16_BIT
+    return table[int(gain_code)][0]
+
+
+def emg_input_range_millivolts(gain_code: int, high_resolution: bool) -> float:
+    """Input range (+/- mV) of a probe. Called by: data/data_saver (Info.amplifier)."""
+    ranges = INPUT_RANGE_MV_24_BIT if high_resolution else INPUT_RANGE_MV_16_BIT
+    return ranges[int(gain_code)]
 
 
 def gain_option_labels(high_resolution: bool) -> dict[int, str]:

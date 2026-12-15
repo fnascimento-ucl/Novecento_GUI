@@ -1,7 +1,8 @@
 """
 GUI smoke test (runs headless): opens the main window with the simulator,
 streams, measures offset/MVC, runs a trajectory with recording, enables the
-evoked potentials, and saves screenshots of every tab to ``tests/screenshots``.
+evoked potentials, runs a noise rest check, and saves screenshots of every tab
+to ``tests/screenshots``.
 
 Run from the project root:   python tests/test_gui_smoke.py
 
@@ -71,7 +72,11 @@ def main():
     wait(3.0)
     win.tabs.setCurrentWidget(win.streaming_tab)
     win.streaming_tab._auto_spacing()
-    wait(0.5)
+    wait(0.8)
+    # RMS of the last second beside the traces (right axis of every probe)
+    for idx, (widget, _curve) in win.streaming_tab._probe_plots.items():
+        labels = [text for _pos, text in widget.getPlotItem().getAxis("right")._tickLevels[0]]
+        assert labels and all(float(text.split()[-1]) > 0 for text in labels), (idx, labels[:3])
     win.grab().save(os.path.join(shots, "2_streaming.png"))
 
     # Force: offset and MVC (simulated contraction), then trajectory + recording
@@ -100,6 +105,15 @@ def main():
     # Closing the detached window docks the panel back
     ft.feedback_window.close()
     assert not ft.is_detached and ft.panel.window() is win and ft.panel.isVisible()
+    # Target types: the noise target shows its own settings and a preview on a 10 ms grid
+    assert ft.combo_shape.currentData() == "trapezoid" and not ft.spin_noise_seed.isVisible()
+    ft.combo_shape.setCurrentIndex(ft.combo_shape.findData("noise"))
+    assert ft.spin_noise_seed.isVisible() and not ft.spin_plateau.isVisible()
+    assert ft.trajectory_curve.getData()[0].size > 1000 and ft._trajectory_parameters().shape == "noise"
+    wait(0.3)
+    win.grab().save(os.path.join(shots, "3d_force_noise_target.png"))
+    ft.combo_shape.setCurrentIndex(ft.combo_shape.findData("trapezoid"))
+    assert ft.spin_plateau.isVisible() and ft._trajectory_parameters().to_dict()["shape"] == "trapezoid"
 
     # Evoked potentials
     win.tabs.setCurrentWidget(win.evoked_tab)
@@ -117,6 +131,20 @@ def main():
     assert ep.stimulus_count >= 5, (f"stimuli: {ep.stimulus_count} enabled={ep.enabled} specs={ep.specs} "
                                     f"buf={ep._buffer.total_written} pending={ep._pending_triggers} "
                                     f"trigger={win.controller.config.trigger} streaming={win.controller.is_streaming}")
+
+    # Noise check: live map, then a short rest check that freezes the result
+    win.tabs.setCurrentWidget(win.noise_tab)
+    nt = win.noise_tab
+    wait(1.5)
+    assert all(panel.values.size and all(v == v for v in panel.values) for panel in nt._panels.values())
+    nt.spin_duration.setValue(1)
+    nt.button_check.click()
+    wait(1.6)
+    result = win.controller.noise_monitor.last_result
+    assert result is not None and nt.radio_result.isChecked(), "rest check did not finish"
+    assert [p.rms_uv.size for p in result.probes] == [p.n_bio_channels
+                                                      for p in win.controller.config.active_probes()]
+    win.grab().save(os.path.join(shots, "5_noise_check.png"))
 
     # Interruption warning during a manual recording
     win.recording_panel.button_record.click()

@@ -12,7 +12,10 @@ top    : 4 or 6 subplots used in rotation. Stimulus 1 goes to subplot 1, stimulu
          to subplot 2 ... when all are used the oldest is overwritten. Each subplot
          overlays ALL selected channels (one colour per channel); its title gives the
          stimulus number and the p2p of every channel in the same colours. The newest
-         stimulus is marked with a triangle and a bold title.
+         stimulus is highlighted: its traces change to the UCL purple colours of
+         style.EVOKED_NEWEST_COLORS (thicker line) and its title is shown on a
+         filled purple banner ("NEW"). When the next stimulus arrives it goes back
+         to the usual colours and plain title (_style_slot).
 bottom : running average of all stimuli since the last reset, all channels
          overlaid with the same colours, p2p of each average in the title.
 
@@ -310,12 +313,14 @@ class EvokedPotentialsTab(QtWidgets.QWidget):
             curves, markers = [], []
             for ch in range(len(specs)):
                 color = style.trace_color(ch)
-                curves.append(plot.plot(pen=pg.mkPen(color, width=2)))
+                curves.append(plot.plot(pen=pg.mkPen(color, width=style.EVOKED_TRACE_WIDTH)))
                 marker = pg.ScatterPlotItem(size=7, brush=pg.mkBrush(color), pen=pg.mkPen(None))
                 plot.addItem(marker)
                 markers.append(marker)
             plot.setTitle(f"subplot {slot + 1} - waiting for stimulus")
-            self._slots.append({"plot": plot, "curves": curves, "markers": markers, "title_text": ""})
+            # stimulus_number / p2p: content of the title, None until a stimulus is drawn here
+            self._slots.append({"plot": plot, "curves": curves, "markers": markers,
+                                "stimulus_number": None, "p2p": None})
 
         self._decorate_epoch_plot(self.average_plot.getPlotItem(), s, show_x_label=True)
         self.average_plot.addLegend(offset=(-10, 10))
@@ -330,8 +335,16 @@ class EvokedPotentialsTab(QtWidgets.QWidget):
         """Common look: p2p window shading, trigger line, x range, values in mV / ms."""
         style.compact_plot(plot)
         plot.showGrid(x=True, y=True, alpha=0.3)
+        # Keep the tick values in mV. enableAutoSIPrefix(False) alone is not enough on a
+        # plot that already holds data (the average plot is decorated again at every
+        # "Apply settings"): it still computes an SI scale once from the CURRENT axis
+        # range (x1000 below 1 mV with pyqtgraph 0.14), which then stays while the
+        # label still says "mV". pyqtgraph resets the scale to 1 when the axis label is
+        # hidden, so: hide it, switch the automatic prefix off, then set the label.
+        axis = plot.getAxis("left")
+        axis.showLabel(False)
+        axis.enableAutoSIPrefix(False)
         plot.setLabel("left", "mV")
-        plot.getAxis("left").enableAutoSIPrefix(False)      # keep values in mV
         if show_x_label:
             plot.setLabel("bottom", "Time from trigger (ms)")
         plot.addItem(pg.LinearRegionItem((s.p2p_start_ms, s.p2p_end_ms), movable=False,
@@ -358,18 +371,51 @@ class EvokedPotentialsTab(QtWidgets.QWidget):
             for curve, marker in zip(slot["curves"], slot["markers"]):
                 curve.setData([], [])
                 marker.setData([], [])
-            slot["title_text"] = ""
+            slot["stimulus_number"] = slot["p2p"] = None
+            self._style_slot(slot, newest=False)
             slot["plot"].setTitle(f"subplot {i + 1} - waiting for stimulus")
         for curve in self._average_curves:
             curve.setData([], [])
         self.average_plot.setTitle("Average - waiting for stimulus")
 
     @staticmethod
-    def _p2p_html(values: np.ndarray) -> str:
-        """Peak-to-peak values coloured like their channel (for plot titles)."""
-        parts = [f'<span style="color:{style.trace_color(ch)}">{v:.3f}</span>'
-                 for ch, v in enumerate(values)]
+    def _p2p_html(values: np.ndarray, colors: list[str] | None = None) -> str:
+        """Peak-to-peak values for plot titles, in channel order.
+
+        With ``colors`` every value is coloured like its trace; without, the
+        values keep the colour of the surrounding text (newest-stimulus banner).
+        """
+        if colors is None:
+            parts = [f"{v:.3f}" for v in values]
+        else:
+            parts = [f'<span style="color:{c}">{v:.3f}</span>' for c, v in zip(colors, values)]
         return "p2p " + " | ".join(parts) + " mV"
+
+    def _style_slot(self, slot: dict, newest: bool) -> None:
+        """Set the trace colours and the title of one stimulus subplot.
+
+        newest=True : highlighted - UCL purple traces (style.EVOKED_NEWEST_COLORS),
+                      thicker lines, title on a filled purple banner.
+        newest=False: usual look - one TRACE_COLORS colour per channel, plain title.
+        Called by _on_response_ready (new stimulus, and the one that stops being
+        the newest) and _clear_plots.
+        """
+        width = style.EVOKED_NEWEST_TRACE_WIDTH if newest else style.EVOKED_TRACE_WIDTH
+        colors = [style.evoked_trace_color(ch, newest) for ch in range(len(slot["curves"]))]
+        for curve, marker, color in zip(slot["curves"], slot["markers"], colors):
+            curve.setPen(pg.mkPen(color, width=width))
+            marker.setBrush(pg.mkBrush(color))
+        if slot["p2p"] is None:
+            return                                   # nothing drawn here yet: keep "waiting" title
+        stimulus = f"Stimulus #{slot['stimulus_number']}"
+        if newest:
+            banner = (f"background-color:{style.EVOKED_NEWEST_TITLE_BACKGROUND}; "
+                      f"color:{style.EVOKED_NEWEST_TITLE_TEXT}; "
+                      f"font-size:{style.EVOKED_NEWEST_TITLE_PT}pt; font-weight:bold")
+            slot["plot"].setTitle(f'<span style="{banner}">&nbsp;&nbsp;&#9654; NEW &middot; {stimulus} &middot; '
+                                  f'{self._p2p_html(slot["p2p"])}&nbsp;&nbsp;</span>')
+        else:
+            slot["plot"].setTitle(f"{stimulus} - {self._p2p_html(slot['p2p'], colors)}")
 
     @QtCore.pyqtSlot(object)
     def _on_response_ready(self, response: EvokedResponse) -> None:
@@ -382,10 +428,8 @@ class EvokedPotentialsTab(QtWidgets.QWidget):
             return
         t = response.time_ms
         n_ch = min(response.epochs.shape[1], len(self._average_curves))
-        # The previously newest subplot loses its highlight
-        previous = self._slots[(self._next_slot - 1) % len(self._slots)]
-        if previous["title_text"]:
-            previous["plot"].setTitle(previous["title_text"])
+        # The previously newest subplot loses its highlight (usual colours, plain title)
+        self._style_slot(self._slots[(self._next_slot - 1) % len(self._slots)], newest=False)
         slot = self._slots[self._next_slot]
         for ch in range(n_ch):
             epoch = response.epochs[:, ch]
@@ -394,8 +438,10 @@ class EvokedPotentialsTab(QtWidgets.QWidget):
             if i_min >= 0:
                 slot["markers"][ch].setData([t[i_min], t[i_max]], [epoch[i_min], epoch[i_max]])
             self._average_curves[ch].setData(t, response.average[:, ch])
-        slot["title_text"] = f"Stimulus #{response.stimulus_number} - {self._p2p_html(response.p2p[:n_ch])}"
-        slot["plot"].setTitle(f"<b>&#9654; {slot['title_text']}</b>")    # newest: triangle + bold
+        slot["stimulus_number"] = response.stimulus_number
+        slot["p2p"] = np.array(response.p2p[:n_ch], dtype=float)
+        self._style_slot(slot, newest=True)          # newest: purple traces + title banner
+        average_colors = [style.trace_color(ch) for ch in range(n_ch)]
         self.average_plot.setTitle(f"Average of {response.stimulus_number} stimuli - "
-                                   f"{self._p2p_html(response.p2p_average[:n_ch])}")
+                                   f"{self._p2p_html(response.p2p_average[:n_ch], average_colors)}")
         self._next_slot = (self._next_slot + 1) % len(self._slots)

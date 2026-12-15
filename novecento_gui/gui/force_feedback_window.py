@@ -36,6 +36,36 @@ from PyQt5 import QtCore, QtGui, QtWidgets
 from . import style
 
 N_TARGET_POINTS = 400          # resolution of the moving target line in scroll mode
+# A noise target has one breakpoint every 10 ms (thousands of points); the others have a few.
+DENSE_TARGET_POINTS = 400      # a target with more breakpoints than this is "dense"
+DENSE_TARGET_STEP_S = 0.01     # scroll mode, dense target: one point per 10 ms ...
+MAX_SCROLL_POINTS = 2001       # ... but never more points than this
+MAX_FULL_VIEW_POINTS = 2000    # whole-trial view: a dense target is drawn with about this many points
+
+
+def thin_for_drawing(time_s: np.ndarray, level: np.ndarray,
+                     max_points: int = MAX_FULL_VIEW_POINTS) -> tuple[np.ndarray, np.ndarray]:
+    """Fewer points of a long target for DRAWING it whole (thick lines with thousands of
+    points are slow to redraw 30 times per second).
+
+    The points are taken in groups; of each group the lowest and the highest are kept,
+    in the order they occur, so no peak and no step of the target is lost. Targets with
+    up to ``max_points`` points are returned unchanged. Only the picture is thinned:
+    the target used for the recording is not touched.
+    """
+    if time_s.size <= max_points:
+        return time_s, level
+    group = int(np.ceil(time_s.size / (max_points / 2)))
+    n_groups = time_s.size // group
+    t = time_s[:n_groups * group].reshape(n_groups, group)
+    y = level[:n_groups * group].reshape(n_groups, group)
+    lowest, highest = y.argmin(axis=1), y.argmax(axis=1)
+    first, second = np.minimum(lowest, highest), np.maximum(lowest, highest)
+    rows = np.arange(n_groups)
+    thin_t = np.column_stack([t[rows, first], t[rows, second]]).ravel()
+    thin_y = np.column_stack([y[rows, first], y[rows, second]]).ravel()
+    return (np.concatenate([thin_t, time_s[n_groups * group:]]),
+            np.concatenate([thin_y, level[n_groups * group:]]))
 
 
 class ForceFeedbackPlot(pg.PlotWidget):
@@ -152,7 +182,7 @@ class ForceFeedbackPlot(pg.PlotWidget):
         if view == "full":
             self.mode = "full"
             self.now_line.hide()
-            self.target_curve.setData(self._bp_t, self._bp_y)
+            self.target_curve.setData(*thin_for_drawing(self._bp_t, self._bp_y))
             plot.setXRange(0, self.total_duration_s, padding=0.01)
             self._set_axis_label("bottom", "Time (s)")
         else:
@@ -168,7 +198,11 @@ class ForceFeedbackPlot(pg.PlotWidget):
 
     def _draw_scrolling_target(self, now_s: float) -> None:
         """Target between now-half and now+half (NaN outside the trial: line ends there)."""
-        x = np.linspace(-self.half_window_s, self.half_window_s, N_TARGET_POINTS)
+        n_points = N_TARGET_POINTS
+        if self._bp_t.size > DENSE_TARGET_POINTS:        # noise target: follow its 10 ms grid
+            n_points = int(min(MAX_SCROLL_POINTS, max(N_TARGET_POINTS,
+                                                      round(2 * self.half_window_s / DENSE_TARGET_STEP_S) + 1)))
+        x = np.linspace(-self.half_window_s, self.half_window_s, n_points)
         t = now_s + x
         y = np.interp(t, self._bp_t, self._bp_y)
         y[(t < 0) | (t > self.total_duration_s)] = np.nan

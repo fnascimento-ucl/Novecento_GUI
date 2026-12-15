@@ -8,7 +8,9 @@ disk as Matlab ``.mat`` or Python ``.pkl``.
 Output structure
 ----------------
 Data               (N x channels) double, EMG in mV, probes concatenated IN1 -> IN10
+                   (default; see "File layout" below for the other ways to write the EMG)
 SamplingFrequency  scalar, Hz
+fsamp              the same number (the name used by the lab's Matlab pipeline)
 gridname           cell (n_grids x 1) of grid names (e.g. 'GR08MM1305')
 muscles            cell (n_grids x 1) of muscle labels (may be '')
 ref_signal         (1 x N) force with offset removed and normalised to MVC [%MVC]
@@ -29,8 +31,29 @@ AUXchannels        struct
     .ProbeCounters          cell (1 x n_grids), each (N x 2)              (only if enabled)
     .DeviceAccessory        (N x 4) device accessory channels at Fs       (only if enabled)
 Info               struct: date, duration, software version, configuration (JSON)
+    .emg_units, .emg_layout   unit and one-line description of the EMG variables
+    .amplifier              settings of each probe, 1 x n_grids each (order of gridname):
+        .probes ('IN1'...), .gain, .bits, .adc_range_V, .input_range_mV, .high_pass_filter
+        .lsb_V, .lsb_uV     conversion factor that WAS APPLIED: EMG = counts * lsb
+        .note               the formula of the manual (not adc_range / (gain * 2^bits))
+    .noise_check            last rest check of the Noise check tab ([] if none):
+        .date, .duration_s, .bandpass_hz, .units, .probes
+        .rms_uV             cell (1 x n_grids), each (1 x channels) RMS in microvolts
 
 Missing items are saved as empty arrays, as requested.
+
+File layout (config.save_layout, chosen in the Setup tab)
+---------------------------------------------------------
+* EMG as 'Data' (all probes in one matrix) or as one matrix per probe named
+  EMG_MATRICE1, EMG_MATRICE2 ... (n = position in gridname / muscles). In the
+  second case EMG_MATRICE1 ... EMG_MATRICE6 always exist, [] for the unused ones,
+  as in the files of the lab's Matlab pipeline, and 'Data' is not written.
+* samples x channels (default) or channels x samples
+* mV (default) or V
+* optionally each EMG_MATRICEn as a 1x1 cell: EMG_MATRICE1{1}
+* 'fsamp' can be left out
+Channels always stay in amplifier input order (channel 1 first): they are NOT
+rearranged to the electrode positions of the grid.
 
 Called by: core/acquisition_controller._save_recording
 """
@@ -45,11 +68,14 @@ import numpy as np
 
 from .. import __version__
 from ..config import device_constants as dc
-from ..config.acquisition_config import AcquisitionConfig
+from ..config.acquisition_config import (EMG_UNITS_TO_MILLIVOLTS, AcquisitionConfig,
+                                         ProbeConfig, SaveLayout)
 from .recording_buffer import RecordedData
 
 MAT_VARIABLE_LIMIT_BYTES = 2 ** 31 - 1 - 1024   # Matlab v5 format limit per variable
 SUPPORTED_FORMATS = (".mat", ".pkl")
+EMG_PER_PROBE_NAME = "EMG_MATRICE{}"            # EMG_MATRICE1, EMG_MATRICE2, ...
+EMG_PER_PROBE_MINIMUM = 6                       # the lab pipeline's files always hold 1 ... 6
 
 
 def _empty() -> np.ndarray:
@@ -67,6 +93,59 @@ def _column(vector: np.ndarray | None, dtype=np.float64) -> np.ndarray:
     return _empty() if vector is None else np.asarray(vector, dtype=dtype).reshape(-1, 1)
 
 
+def emg_variable_names(layout: SaveLayout, n_probes: int) -> list[str]:
+    """Names of the EMG variables written with this layout (unused EMG_MATRICEn included).
+
+    Called by: build_output_structure, gui/setup_tab (preview of the file).
+    """
+    if not layout.per_probe:
+        return ["Data"]
+    return [EMG_PER_PROBE_NAME.format(k) for k in range(1, max(n_probes, EMG_PER_PROBE_MINIMUM) + 1)]
+
+
+def _emg_matrix(emg_mv: np.ndarray, layout: SaveLayout) -> np.ndarray:
+    """EMG (N x channels, mV) as double in the unit and orientation of the layout."""
+    matrix = emg_mv.astype(np.float64)                          # a copy: scaled in place below
+    factor = EMG_UNITS_TO_MILLIVOLTS[layout.emg_units]
+    if factor != 1.0:
+        matrix *= factor
+    return matrix.T if layout.channels_in_rows else matrix
+
+
+def _emg_variables(recorded: RecordedData, layout: SaveLayout) -> dict:
+    """The EMG variables of the file: 'Data', or EMG_MATRICE1 ... (one per probe)."""
+    if not layout.per_probe:
+        return {"Data": _emg_matrix(recorded.emg, layout)}
+    variables, first = {}, 0
+    names = emg_variable_names(layout, len(recorded.probes))
+    for name, probe in zip(names, recorded.probes):
+        matrix = _emg_matrix(recorded.emg[:, first:first + probe.n_bio_channels], layout)
+        variables[name] = [matrix] if layout.wrap_in_cell else matrix      # list = 1x1 cell
+        first += probe.n_bio_channels
+    for name in names[len(recorded.probes):]:
+        variables[name] = _empty()
+    return variables
+
+
+def _amplifier_info(probes: list[ProbeConfig]) -> dict:
+    """Amplifier settings of every recorded probe and the conversion factor that was applied."""
+    lsb_mv = [dc.emg_lsb_millivolts(p.gain_code, p.high_resolution) for p in probes]
+    return {
+        "probes": [p.name for p in probes],
+        "gain": _row([dc.emg_gain(p.gain_code, p.high_resolution) for p in probes]),
+        "bits": _row([24 if p.high_resolution else 16 for p in probes]),
+        "adc_range_V": float(dc.EMG_ADC_RANGE_V),
+        "input_range_mV": _row([dc.emg_input_range_millivolts(p.gain_code, p.high_resolution) for p in probes]),
+        "high_pass_filter": _row([float(p.high_pass_filter) for p in probes]),
+        "lsb_V": _row([value * 1e-3 for value in lsb_mv]),
+        "lsb_uV": _row([value * 1e3 for value in lsb_mv]),
+        "note": ("The EMG is saved already converted: EMG = counts * lsb, so counts = EMG / lsb. "
+                 "lsb_V / lsb_uV are the factors that were applied (values of the manual, 4 digits). "
+                 "Formula of the manual: lsb_V = adc_range_V * comp / (gain * 2^24), comp = 8 at 16 bit "
+                 "and 2 at 24 bit. adc_range_V / (gain * 2^bits) does NOT give this factor."),
+    }
+
+
 def build_output_structure(recorded: RecordedData, config: AcquisitionConfig,
                            force_info: dict | None = None, extra_info: dict | None = None) -> dict:
     """Create the dictionary that will be written to the file.
@@ -81,6 +160,7 @@ def build_output_structure(recorded: RecordedData, config: AcquisitionConfig,
     """
     force_info = force_info or {}
     fs = recorded.sampling_frequency
+    layout = config.save_layout
 
     # --- AUX channels -------------------------------------------------------
     aux_struct: dict = {}
@@ -132,23 +212,28 @@ def build_output_structure(recorded: RecordedData, config: AcquisitionConfig,
         "date": recorded.start_datetime.strftime("%Y-%m-%d %H:%M:%S"),
         "duration_s": recorded.duration_s,
         "n_samples": recorded.n_samples,
-        "emg_units": "mV",
+        "emg_units": layout.emg_units,
+        "emg_layout": layout.description(),
+        "amplifier": _amplifier_info(recorded.probes),
         "ref_signal_units": force_info.get("units", "") if force_cfg else "",
         "probes": [f"{p.name}: {p.n_bio_channels} ch" for p in recorded.probes],
         "configuration_json": json.dumps(config.to_dict()),
     }
     info.update(extra_info or {})
 
-    return {
-        "Data": recorded.emg.astype(np.float64),
-        "SamplingFrequency": float(fs),
+    structure = _emg_variables(recorded, layout)        # 'Data', or EMG_MATRICE1 ...
+    structure["SamplingFrequency"] = float(fs)
+    if layout.save_fsamp:
+        structure["fsamp"] = float(fs)
+    structure.update({
         "gridname": [p.grid_name for p in recorded.probes],
         "muscles": [p.muscle for p in recorded.probes],
         "ref_signal": _row(recorded.force_normalized) if force_cfg else _empty(),
         "Trigger": _column(recorded.trigger, np.uint8) if recorded.trigger is not None else _empty(),
         "AUXchannels": aux_struct,
         "Info": info,
-    }
+    })
+    return structure
 
 
 # ===========================================================================
@@ -180,11 +265,15 @@ def save_mat(path: Path, structure: dict) -> list[str]:
     from scipy.io import savemat
     warnings = []
     structure = dict(structure)
-    data = structure["Data"]
-    if data.nbytes > MAT_VARIABLE_LIMIT_BYTES:
-        structure["Data"] = data.astype(np.float32)
-        warnings.append("Data was larger than 2 GB and has been saved as single precision.")
-        if structure["Data"].nbytes > MAT_VARIABLE_LIMIT_BYTES:
+    for name, value in list(structure.items()):        # 'Data' or EMG_MATRICEn (matrix or 1x1 cell)
+        in_cell = isinstance(value, list) and len(value) == 1 and isinstance(value[0], np.ndarray)
+        data = value[0] if in_cell else value
+        if not isinstance(data, np.ndarray) or data.nbytes <= MAT_VARIABLE_LIMIT_BYTES:
+            continue
+        data = data.astype(np.float32)
+        structure[name] = [data] if in_cell else data
+        warnings.append(f"{name} was larger than 2 GB and has been saved as single precision.")
+        if data.nbytes > MAT_VARIABLE_LIMIT_BYTES:
             raise ValueError("Recording too large for .mat (v5) format. Use .pkl instead.")
     savemat(str(path), _to_matlab(structure), do_compression=False, long_field_names=True, oned_as="column")
     return warnings

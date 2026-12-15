@@ -244,6 +244,9 @@ class SimulatedNovecentoDevice(BaseDevice):
             mat = loadmat(path, variable_names=["Data", "SamplingFrequency", "ref_signal", "Trigger"])
         except Exception as exc:  # noqa: BLE001 - report any reading problem
             raise DeviceError(f"Simulator: cannot read replay file {path}: {exc}") from exc
+        if "Data" not in mat:
+            raise DeviceError(f"Simulator: {path} has no 'Data' variable. Only files saved with the "
+                              "default file layout (Data, samples x channels, mV) can be replayed.")
         data = np.asarray(mat["Data"], dtype=np.float32)
         n_grids = max(1, min(dc.N_INPUTS, data.shape[1] // 64))
         self.probe_types = [5] * n_grids + [0] * (dc.N_INPUTS - n_grids)

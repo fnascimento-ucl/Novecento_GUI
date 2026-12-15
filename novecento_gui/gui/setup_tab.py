@@ -11,6 +11,8 @@ Lets the user define everything needed before streaming:
 * Auxiliary channels (16): record?, label, scale (unit per Volt), unit
 * Special roles: force channel, trigger source / threshold, analog output
 * Optional extra data: quaternions, probe counters, device accessory channels
+* Saved file layout: how the EMG is written (one 'Data' matrix or EMG_MATRICE1...,
+  orientation, unit, cell or matrix, 'fsamp'), with presets
 * Load / save the configuration as JSON
 
 The tab only *edits* an AcquisitionConfig; it does not talk to the device.
@@ -31,8 +33,9 @@ from __future__ import annotations
 from PyQt5 import QtCore, QtWidgets
 
 from ..config import device_constants as dc
-from ..config.acquisition_config import (AcquisitionConfig, TRIGGER_SOURCE_AUX,
-                                         TRIGGER_SOURCE_BNC, TRIGGER_SOURCE_NONE)
+from ..config.acquisition_config import (EMG_AS_DATA, EMG_PER_PROBE, EMG_UNITS_TO_MILLIVOLTS,
+                                         SAVE_LAYOUT_PRESETS, AcquisitionConfig, SaveLayout,
+                                         TRIGGER_SOURCE_AUX, TRIGGER_SOURCE_BNC, TRIGGER_SOURCE_NONE)
 from ..config.grid_definitions import (GRID_CATALOGUE, NO_GRID_SELECTED,
                                        grid_map_as_text, grids_for_channel_count)
 from . import style
@@ -44,6 +47,7 @@ PROBE_HEADERS = ["Use", "Input", "Detected probe", "Electrode grid", "Muscle / l
 # Column indices of the AUX table
 A_USE, A_CHANNEL, A_LABEL, A_SCALE, A_UNIT = range(5)
 AUX_HEADERS = ["Record", "Channel", "Label", "Scale (unit / V)", "Unit"]
+CUSTOM_LAYOUT = "Custom"            # entry of the file layout presets when no preset matches
 
 
 def _trigger_key(source: str, aux_index: int | None = None) -> str:
@@ -86,6 +90,7 @@ class SetupTab(QtWidgets.QWidget):
         top_row = QtWidgets.QHBoxLayout()
         top_row.addWidget(self._build_connection_group(), 3)
         top_row.addWidget(self._build_acquisition_group(), 2)
+        top_row.addWidget(self._build_save_layout_group(), 3)
         layout.addLayout(top_row)
         layout.addWidget(self._build_probe_group())
 
@@ -155,6 +160,99 @@ class SetupTab(QtWidgets.QWidget):
         form.addRow(self.check_probe_counters)
         form.addRow(self.check_device_acc)
         return group
+
+    def _build_save_layout_group(self) -> QtWidgets.QGroupBox:
+        """How the EMG is written to the file (AcquisitionConfig.save_layout)."""
+        group = QtWidgets.QGroupBox("Saved file layout")
+        group.setToolTip("How the EMG is written to the .mat / .pkl file. The recorded numbers are the\n"
+                         "same in every layout; only the variable names, shape and unit change.\n"
+                         "Used for the files saved after the next 'Start streaming'.")
+        form = QtWidgets.QFormLayout(group)
+        self.combo_layout_preset = QtWidgets.QComboBox()
+        for name in SAVE_LAYOUT_PRESETS:
+            self.combo_layout_preset.addItem(name)
+        self.combo_layout_preset.addItem(CUSTOM_LAYOUT)
+        self.combo_emg_variables = QtWidgets.QComboBox()
+        self.combo_emg_variables.addItem("One matrix: Data (all probes side by side)", EMG_AS_DATA)
+        self.combo_emg_variables.addItem("One per probe: EMG_MATRICE1, EMG_MATRICE2, ...", EMG_PER_PROBE)
+        self.combo_emg_shape = QtWidgets.QComboBox()
+        self.combo_emg_shape.addItem("samples x channels  (one column per channel)")
+        self.combo_emg_shape.addItem("channels x samples  (one row per channel)")
+        self.combo_emg_units = QtWidgets.QComboBox()
+        for unit in EMG_UNITS_TO_MILLIVOLTS:
+            self.combo_emg_units.addItem(unit)
+        self.check_emg_cell = QtWidgets.QCheckBox("Each EMG_MATRICE as a 1x1 cell: EMG_MATRICE1{1}")
+        self.check_emg_cell.setToolTip("Unticked: plain matrices, used directly as EMG_MATRICE1.\n"
+                                       "Ticked: the matrix is inside a cell and is read with EMG_MATRICE1{1}.")
+        self.check_fsamp = QtWidgets.QCheckBox("Also save the sampling frequency as fsamp")
+        self.check_fsamp.setToolTip("SamplingFrequency is always saved; fsamp is the same number\n"
+                                    "under the name used by the lab's Matlab scripts.")
+        self.label_layout_preview = QtWidgets.QLabel()
+        self.label_layout_preview.setWordWrap(True)
+        self.label_layout_preview.setTextInteractionFlags(QtCore.Qt.TextSelectableByMouse)
+        self.label_layout_preview.setStyleSheet("color: #555555;")
+        self.combo_layout_preset.activated.connect(self._on_layout_preset_chosen)
+        for combo in (self.combo_emg_variables, self.combo_emg_shape, self.combo_emg_units):
+            combo.currentIndexChanged.connect(self._on_layout_option_changed)
+        for box in (self.check_emg_cell, self.check_fsamp):
+            box.toggled.connect(self._on_layout_option_changed)
+        form.addRow("Preset:", self.combo_layout_preset)
+        form.addRow("EMG saved as:", self.combo_emg_variables)
+        form.addRow("Shape:", self.combo_emg_shape)
+        form.addRow("Unit:", self.combo_emg_units)
+        form.addRow(self.check_emg_cell)
+        form.addRow(self.check_fsamp)
+        form.addRow(self.label_layout_preview)
+        return group
+
+    # -- saved file layout ---------------------------------------------------
+    def _read_save_layout(self) -> SaveLayout:
+        """The layout currently shown in the widgets."""
+        per_probe = self.combo_emg_variables.currentData() == EMG_PER_PROBE
+        return SaveLayout(emg_variables=EMG_PER_PROBE if per_probe else EMG_AS_DATA,
+                          channels_in_rows=self.combo_emg_shape.currentIndex() == 1,
+                          emg_units=self.combo_emg_units.currentText(),
+                          wrap_in_cell=per_probe and self.check_emg_cell.isChecked(),
+                          save_fsamp=self.check_fsamp.isChecked())
+
+    def _show_save_layout(self, layout: SaveLayout) -> None:
+        """Show a layout in the widgets, then the preset it corresponds to and the preview."""
+        widgets = (self.combo_emg_variables, self.combo_emg_shape, self.combo_emg_units,
+                   self.check_emg_cell, self.check_fsamp)
+        for widget in widgets:
+            widget.blockSignals(True)
+        self.combo_emg_variables.setCurrentIndex(1 if layout.per_probe else 0)
+        self.combo_emg_shape.setCurrentIndex(1 if layout.channels_in_rows else 0)
+        self.combo_emg_units.setCurrentIndex(max(0, self.combo_emg_units.findText(layout.emg_units)))
+        self.check_emg_cell.setChecked(layout.per_probe and layout.wrap_in_cell)
+        self.check_fsamp.setChecked(layout.save_fsamp)
+        for widget in widgets:
+            widget.blockSignals(False)
+        self._on_layout_option_changed()
+
+    def _on_layout_preset_chosen(self, _index: int) -> None:
+        preset = SAVE_LAYOUT_PRESETS.get(self.combo_layout_preset.currentText())
+        if preset is None:                      # 'Custom': keep the options as they are
+            self._on_layout_option_changed()
+        else:
+            self._show_save_layout(preset)
+
+    def _on_layout_option_changed(self, *_args) -> None:
+        """Keep the preset name, the cell tick box and the preview in step with the options."""
+        layout = self._read_save_layout()
+        self.check_emg_cell.setEnabled(layout.per_probe and self.combo_emg_variables.isEnabled())
+        name = next((n for n, preset in SAVE_LAYOUT_PRESETS.items() if preset == layout), CUSTOM_LAYOUT)
+        self.combo_layout_preset.setCurrentIndex(self.combo_layout_preset.findText(name))
+        shape = "channels x samples" if layout.channels_in_rows else "samples x channels"
+        if layout.per_probe:
+            access = "EMG_MATRICE1{1}" if layout.wrap_in_cell else "EMG_MATRICE1"
+            lines = [f"{access}, EMG_MATRICE2... = one probe each, in the order of gridname; {shape}, "
+                     f"{layout.emg_units}.",
+                     "EMG_MATRICE1 to 6 always exist ([] when unused). Data is not written."]
+        else:
+            lines = [f"Data = all probes side by side (IN1 first); {shape}, {layout.emg_units}."]
+        lines.append("Channels stay in amplifier input order; they are not rearranged to the grid.")
+        self.label_layout_preview.setText("\n".join(lines))
 
     def _build_probe_group(self) -> QtWidgets.QGroupBox:
         """Table with one row per input IN1-IN10."""
@@ -392,6 +490,7 @@ class SetupTab(QtWidgets.QWidget):
         cfg.save_quaternions = self.check_quaternions.isChecked()
         cfg.save_probe_counters = self.check_probe_counters.isChecked()
         cfg.save_device_accessory = self.check_device_acc.isChecked()
+        cfg.save_layout = self._read_save_layout()
         for row, w in enumerate(self._probe_widgets):
             p = cfg.probes[row]
             p.enabled = w["use"].isChecked()
@@ -434,6 +533,7 @@ class SetupTab(QtWidgets.QWidget):
         self.check_quaternions.setChecked(cfg.save_quaternions)
         self.check_probe_counters.setChecked(cfg.save_probe_counters)
         self.check_device_acc.setChecked(cfg.save_device_accessory)
+        self._show_save_layout(cfg.save_layout)
         for row, (w, p) in enumerate(zip(self._probe_widgets, cfg.probes)):
             w["use"].setChecked(p.enabled)
             w["muscle"].setText(p.muscle)
@@ -489,8 +589,11 @@ class SetupTab(QtWidgets.QWidget):
                        self.check_quaternions, self.check_probe_counters, self.check_device_acc,
                        self.button_apply, self.button_connect, self.edit_ip, self.spin_port,
                        self.check_simulate, self.edit_replay, self.combo_an_input,
-                       self.spin_an_channel, self.combo_an_gain):
+                       self.spin_an_channel, self.combo_an_gain, self.combo_layout_preset,
+                       self.combo_emg_variables, self.combo_emg_shape, self.combo_emg_units,
+                       self.check_fsamp):
             widget.setEnabled(editable)
+        self.check_emg_cell.setEnabled(editable and self._read_save_layout().per_probe)
 
     # =======================================================================
     # File dialogs

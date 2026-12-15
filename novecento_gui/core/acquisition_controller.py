@@ -12,8 +12,10 @@ AcquisitionWorker (thread) --chunk_ready--> _on_chunk_received (main thread)
     1. binary trigger        processing/trigger_detection.compute_binary_trigger
     2. force normalisation   processing/force_processing.ForceProcessor.process
     3. evoked potentials     processing/evoked_potentials.EvokedPotentialProcessor.process
-    4. recording             data/recording_buffer.RecordingBuffer.append
-    5. chunk_processed signal -> streaming_tab, force_feedback_tab, (evoked tab via its processor)
+    4. channel noise         processing/noise_check.NoiseMonitor.process
+    5. recording             data/recording_buffer.RecordingBuffer.append
+    6. chunk_processed signal -> streaming_tab, force_feedback_tab, (evoked and noise tabs via
+                                 their processors)
 
 Public API (called from gui/main_window.py and the tabs)
 --------------------------------------------------------
@@ -41,6 +43,7 @@ from ..device.novecento_device import BaseDevice, DeviceError, NovecentoDevice
 from ..device.simulated_device import SimulatedNovecentoDevice
 from ..processing.evoked_potentials import EvokedPotentialProcessor
 from ..processing.force_processing import ForceProcessor
+from ..processing.noise_check import NoiseMonitor
 from ..processing.trigger_detection import compute_binary_trigger
 
 
@@ -75,6 +78,7 @@ class AcquisitionController(QtCore.QObject):
         # Online processors (live in the main thread)
         self.force_processor = ForceProcessor(self)
         self.evoked_processor = EvokedPotentialProcessor(self)
+        self.noise_monitor = NoiseMonitor(self)
         # Recording state
         self.recording: RecordingBuffer | None = None
         self._recording_target = {}          # folder, name, extension, trigger_out
@@ -112,6 +116,7 @@ class AcquisitionController(QtCore.QObject):
                 probe.probe_type_code = code
         self.config = config
         self.force_processor.set_sampling_frequency(config.sampling_frequency)
+        self.noise_monitor.configure(config)
         self.configuration_changed.emit(config)
         return True
 
@@ -218,6 +223,7 @@ class AcquisitionController(QtCore.QObject):
             except DeviceError:
                 pass
         self.force_processor.cancel_measurement()
+        self.noise_monitor.cancel_rest_check()
         self.streaming_changed.emit(False)
         self.status_message.emit("Streaming stopped")
 
@@ -284,7 +290,9 @@ class AcquisitionController(QtCore.QObject):
                      f"{self.config.force_channel().unit if self.config.force_channel() else ''} (offset removed)",
             "trajectory": fp.last_trajectory.to_dict() if fp.last_trajectory is not None else None,
         }
-        extra = {"interrupted": bool(interrupted), "interruption_reason": reason}
+        extra = {"interrupted": bool(interrupted), "interruption_reason": reason,
+                 # last rest check of the Noise check tab ([] if none)
+                 "noise_check": self.noise_monitor.saved_result()}
         try:
             recorded = buffer.finalize()
             structure = data_saver.build_output_structure(recorded, self.config, force_info, extra)
@@ -319,6 +327,7 @@ class AcquisitionController(QtCore.QObject):
         processed = ProcessedChunk(chunk, trigger, force_raw, force_norm, force_target)
 
         self.evoked_processor.process(processed)
+        self.noise_monitor.process(processed)
 
         if self.recording is not None:
             finished = self.recording.append(processed)
@@ -351,6 +360,7 @@ class AcquisitionController(QtCore.QObject):
                 self.device.stop_acquisition(protocol.build_configuration_string(self.config, False))
             except DeviceError:
                 pass
+        self.noise_monitor.cancel_rest_check()
         self.streaming_changed.emit(False)
         message = reason + "\n\nStreaming has been stopped."
         if saved_path is not None:

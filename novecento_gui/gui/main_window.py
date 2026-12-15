@@ -9,7 +9,7 @@ it is the "switchboard" of the application.
 Layout
 ------
   Toolbar : [Connect & detect probes] [Start streaming] [Stop streaming]
-  Tabs    : 1 Setup | 2 Streaming | 3 Force feedback | 4 Evoked potentials
+  Tabs    : 1 Setup | 2 Streaming | 3 Force feedback | 4 Evoked potentials | 5 Noise check
   Bottom  : Recording panel (always visible)
   Status  : connection, data rate, messages
 
@@ -35,6 +35,7 @@ from ..config.acquisition_config import AcquisitionConfig
 from ..core.acquisition_controller import AcquisitionController
 from .evoked_potentials_tab import EvokedPotentialsTab
 from .force_feedback_tab import ForceFeedbackTab
+from .noise_check_tab import NoiseCheckTab
 from .recording_panel import RecordingPanel
 from .setup_tab import SetupTab
 from .streaming_tab import StreamingTab
@@ -51,14 +52,16 @@ class MainWindow(QtWidgets.QMainWindow):
 
         # --- tabs ----------------------------------------------------------
         self.setup_tab = SetupTab()
-        self.streaming_tab = StreamingTab()
+        self.streaming_tab = StreamingTab(self.controller.noise_monitor)
         self.force_tab = ForceFeedbackTab(self.controller.force_processor)
         self.evoked_tab = EvokedPotentialsTab(self.controller.evoked_processor)
+        self.noise_tab = NoiseCheckTab(self.controller.noise_monitor)
         self.tabs = QtWidgets.QTabWidget()
         self.tabs.addTab(self.setup_tab, "1. Setup")
         self.tabs.addTab(self.streaming_tab, "2. Streaming")
         self.tabs.addTab(self.force_tab, "3. Force feedback")
         self.tabs.addTab(self.evoked_tab, "4. Evoked potentials")
+        self.tabs.addTab(self.noise_tab, "5. Noise check")
         self.recording_panel = RecordingPanel()
 
         central = QtWidgets.QWidget()
@@ -189,6 +192,7 @@ class MainWindow(QtWidgets.QMainWindow):
         self.streaming_tab.configure(config)
         self.force_tab.configure(config)
         self.evoked_tab.configure(config)
+        self.noise_tab.configure(config)
 
     def _on_streaming_changed(self, streaming: bool) -> None:
         self.action_start.setEnabled(not streaming)
@@ -198,6 +202,7 @@ class MainWindow(QtWidgets.QMainWindow):
         self.setup_tab.set_editable(not streaming)
         self.streaming_tab.set_streaming(streaming)
         self.force_tab.set_streaming(streaming)
+        self.noise_tab.set_streaming(streaming)
         self.recording_panel.set_streaming(streaming)
         if not streaming:
             self.label_stats.setText("")
@@ -228,7 +233,7 @@ class MainWindow(QtWidgets.QMainWindow):
         QtWidgets.QMessageBox.about(
             self, "About",
             f"Novecento+ acquisition GUI v{__version__}\n\n"
-            "Acquisition, visualisation, force feedback and evoked potentials for the\n"
+            "Acquisition, visualisation, force feedback, evoked potentials and noise check for the\n"
             "OT Bioelettronica Novecento+ amplifier.")
 
     # =======================================================================

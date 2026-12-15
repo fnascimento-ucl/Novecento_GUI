@@ -13,6 +13,7 @@ AcquisitionConfig
  |- aux_channels    : list of 16 AuxChannelConfig (AUX1-4, LOADCELL1-2, EXT1-10)
  |- trigger         : TriggerConfig               (which signal is the trigger)
  |- analog_out      : AnalogOutConfig             (BNC analog output)
+ |- save_layout     : SaveLayout                  (how the EMG is written to the file)
  |- force_aux_index : which AUX channel carries the force signal (or None)
 
 Created by   : gui/setup_tab.SetupTab.get_configuration()
@@ -158,6 +159,55 @@ class AnalogOutConfig:
 
 
 # ---------------------------------------------------------------------------
+EMG_AS_DATA = "data"                # one matrix 'Data' with all probes side by side
+EMG_PER_PROBE = "per_probe"         # one matrix per probe: EMG_MATRICE1, EMG_MATRICE2, ...
+EMG_UNITS_TO_MILLIVOLTS = {"mV": 1.0, "V": 1e-3}    # factor applied to the EMG (kept in mV)
+
+
+@dataclass
+class SaveLayout:
+    """How the EMG is written to the file (Setup tab -> 'Saved file layout').
+
+    The default is the original format of the program. Only the EMG variables
+    and 'fsamp' depend on these options: everything else in the file is the same.
+    Used by: data/data_saver.build_output_structure.
+    """
+    emg_variables: str = EMG_AS_DATA     # EMG_AS_DATA | EMG_PER_PROBE
+    channels_in_rows: bool = False       # False: samples x channels, True: channels x samples
+    emg_units: str = "mV"                # key of EMG_UNITS_TO_MILLIVOLTS
+    wrap_in_cell: bool = False           # EMG_MATRICEn saved as a 1x1 cell: EMG_MATRICE1{1}
+    save_fsamp: bool = True              # also write the sampling frequency as 'fsamp'
+
+    def __post_init__(self) -> None:
+        """Unknown values (hand-edited JSON) fall back to the default format."""
+        if self.emg_variables not in (EMG_AS_DATA, EMG_PER_PROBE):
+            self.emg_variables = EMG_AS_DATA
+        if self.emg_units not in EMG_UNITS_TO_MILLIVOLTS:
+            self.emg_units = "mV"
+
+    @property
+    def per_probe(self) -> bool:
+        return self.emg_variables == EMG_PER_PROBE
+
+    def description(self) -> str:
+        """One line saved in Info.emg_layout."""
+        shape = "channels x samples" if self.channels_in_rows else "samples x channels"
+        if self.per_probe:
+            access = "EMG_MATRICEn{1}" if self.wrap_in_cell else "EMG_MATRICEn"
+            return (f"{access}: one matrix per probe (n = position in gridname / muscles), {shape}, "
+                    f"{self.emg_units}, channels in amplifier input order (channel 1 first)")
+        return (f"Data: all probes concatenated IN1 -> IN10, {shape}, {self.emg_units}, "
+                f"channels in amplifier input order")
+
+
+SAVE_LAYOUT_PRESETS = {
+    "Program default: Data, samples x channels, mV": SaveLayout(),
+    "Lab pipeline: EMG_MATRICE1..., channels x samples, V":
+        SaveLayout(emg_variables=EMG_PER_PROBE, channels_in_rows=True, emg_units="V"),
+}
+
+
+# ---------------------------------------------------------------------------
 @dataclass
 class AcquisitionConfig:
     """Complete configuration of one acquisition session."""
@@ -183,6 +233,9 @@ class AcquisitionConfig:
     save_quaternions: bool = False           # 4 IMU quaternions per probe
     save_probe_counters: bool = False        # 2 accessory channels per probe
     save_device_accessory: bool = False      # 4 device accessory channels (counters/status)
+
+    # Format of the saved file
+    save_layout: SaveLayout = field(default_factory=SaveLayout)
 
     # -- helpers -------------------------------------------------------------
     def active_probes(self) -> list[ProbeConfig]:
@@ -245,6 +298,9 @@ class AcquisitionConfig:
             cfg.trigger = TriggerConfig(**data["trigger"])
         if "analog_out" in data:
             cfg.analog_out = AnalogOutConfig(**data["analog_out"])
+        if isinstance(data.get("save_layout"), dict):       # absent in older configuration files
+            cfg.save_layout = SaveLayout(**{k: v for k, v in data["save_layout"].items()
+                                            if k in SaveLayout.__dataclass_fields__})
         return cfg
 
     def save_json(self, path: str | Path) -> None:
