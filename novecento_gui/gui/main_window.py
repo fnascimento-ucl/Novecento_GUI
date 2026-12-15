@@ -234,7 +234,13 @@ class MainWindow(QtWidgets.QMainWindow):
             self, "About",
             f"Novecento+ acquisition GUI v{__version__}\n\n"
             "Acquisition, visualisation, force feedback, evoked potentials and noise check for the\n"
-            "OT Bioelettronica Novecento+ amplifier.")
+            "OT Bioelettronica Novecento+ amplifier.\n\n"
+            "Original program by Alejandro Pascual Valdunciel\n"
+            "https://github.com/apvaldunciel/Novecento_GUI\n\n"
+            f"Version {__version__} is a modified version of his program (see CHANGELOG.md), kept in the fork\n"
+            "https://github.com/fnascimento-ucl/Novecento_GUI\n"
+            "Its changes were designed and written with the help of Claude (Anthropic's AI assistant).\n\n"
+            "Free software under the GNU General Public License v3.0, without any warranty.")
 
     # =======================================================================
     def closeEvent(self, event: QtGui.QCloseEvent) -> None:  # noqa: N802 (Qt API)

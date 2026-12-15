@@ -1,5 +1,16 @@
 # Novecento+ acquisition GUI
 
+> **Original program by [Alejandro Pascual Valdunciel](https://github.com/apvaldunciel).**
+> His repository is [github.com/apvaldunciel/Novecento_GUI](https://github.com/apvaldunciel/Novecento_GUI); the program
+> is his work, under his licence (see [License](#license)).
+>
+> **This is version 1.1.0, a modified version** kept on the branch `version-1.1.0`
+> of a copy (fork) of his repository. Its changes were designed and written with
+> the help of **Claude** (Anthropic's AI assistant). They are not part of the
+> original repository and have not been reviewed by its author.
+> See [What is new in version 1.1.0](#what-is-new-in-version-110) and
+> [About this version](#about-this-version).
+
 An open-source Python application to **configure, stream, visualise and record**
 high-density EMG with the **OT Bioelettronica Novecento+** amplifier, with built-in
 tools for two common experiments:
@@ -14,24 +25,8 @@ Recordings are saved as Matlab `.mat` (or Python `.pkl`) files in a simple,
 documented structure. A built-in **simulator** reproduces the amplifier's data
 stream, so the whole program can be tried without hardware.
 
-**Version 1.1.0** · [what changed in each version](CHANGELOG.md)
-
-> **About this copy.** The Novecento+ acquisition GUI was written by
-> **Alejandro Pascual Valdunciel**. His original repository is
-> [apvaldunciel/Novecento_GUI](https://github.com/apvaldunciel/Novecento_GUI),
-> and the program remains his work under his licence (see [License](#license)).
->
-> This branch, `version-1.1.0`, is a **modified version** kept in a copy (fork) of
-> that repository: it adds the changes listed in [CHANGELOG.md](CHANGELOG.md),
-> made on 15 December 2026, to his version 1.0.0. These changes are not part of
-> the original repository and have not been reviewed by its author. They were
-> checked with the built-in simulator and against MATLAB, not yet on a
-> Novecento+ amplifier.
->
-> The standalone Windows program on the original repository's Releases page is
-> version 1.0.0 and does not contain these changes. To run 1.1.0, download
-> **this branch** (green **Code** button → **Download ZIP** while
-> `version-1.1.0` is selected) and follow installation option B or C.
+**Version 1.1.0** · [what changed in each version](CHANGELOG.md) ·
+[download this version (ZIP)](https://github.com/fnascimento-ucl/Novecento_GUI/archive/refs/tags/v1.1.0.zip)
 
 ![Streaming tab](docs/images/streaming.png)
 
@@ -43,16 +38,61 @@ stream, so the whole program can be tried without hardware.
 
 ## Contents
 
-1. [Features](#features)
-2. [Installation](#installation)
-3. [Connecting the Novecento+](#connecting-the-novecento)
-4. [Quick start](#quick-start)
-5. [User guide](#user-guide)
-6. [Output file format](#output-file-format)
-7. [Troubleshooting](#troubleshooting)
-8. [Versions](#versions)
-9. [For developers](#for-developers)
-10. [License](#license)
+1. [What is new in version 1.1.0](#what-is-new-in-version-110)
+2. [About this version](#about-this-version)
+3. [Features](#features)
+4. [Installation](#installation)
+5. [Connecting the Novecento+](#connecting-the-novecento)
+6. [Quick start](#quick-start)
+7. [User guide](#user-guide)
+8. [Output file format](#output-file-format)
+9. [Troubleshooting](#troubleshooting)
+10. [Versions](#versions)
+11. [For developers](#for-developers)
+12. [License](#license)
+
+---
+
+## What is new in version 1.1.0
+
+Everything new is an option: with the default settings the program behaves as in
+1.0.0, and saved files keep every variable they had. The complete list is in
+[CHANGELOG.md](CHANGELOG.md).
+
+| New | In short | Where |
+|---|---|---|
+| **Noise check tab** | RMS of every EMG channel in µV, drawn as a map laid out like the electrode grid. Live, or measured for a few seconds with the subject at rest; channels above a threshold are flagged; the result can be saved with the recordings | [5. Noise check](#5-noise-check) |
+| **RMS beside each streamed channel** | The RMS of the last second is written next to every trace, in red when above the threshold | [2. Streaming](#2-streaming) |
+| **Newest evoked potential highlighted** | The traces of the newest stimulus turn purple and its title is shown on a purple banner | [4. Evoked potentials](#4-evoked-potentials) |
+| **Saved file layout** | Choose how the EMG is written: `Data` or `EMG_MATRICE1`, `EMG_MATRICE2`…; samples × channels or channels × samples; mV or V; optionally as cells. `fsamp` and the amplifier settings (gain, bits, ADC range, LSB) are saved in every file | [1. Setup](#1-setup), [Output file format](#output-file-format) |
+| **Force target types** | Besides the trapezoid: triangle, straight line, and a **noise** target (random fluctuations set by variability, cut-off frequency, duration and seed). The same seed gives the same target as the lab's MATLAB feedback tool | [3. Force feedback](#3-force-feedback) |
+| **Versions** | A version number in the window title, in *Help > About* and in every recording; a change log; one git tag per version | [Versions](#versions) |
+| **Fixes** | Average evoked-potential plot showing values 1000 times too large; crash at the second *Start streaming*; EMG plots squashed into a strip when the Streaming tab was opened before streaming | [CHANGELOG.md](CHANGELOG.md) |
+
+![Noise check tab](docs/images/noise_check.png)
+
+![Noise force target](docs/images/force_noise_target.png)
+
+## About this version
+
+* **Who wrote what.** The program is by
+  [Alejandro Pascual Valdunciel](https://github.com/apvaldunciel)
+  ([original repository](https://github.com/apvaldunciel/Novecento_GUI)). Version 1.1.0 adds the changes above to his
+  version 1.0.0. They were made on 15 December 2026 in the fork
+  [fnascimento-ucl/Novecento_GUI](https://github.com/fnascimento-ucl/Novecento_GUI), designed and written with the help of
+  Claude (Anthropic's AI assistant).
+* **Not the original.** These changes are not in the original repository and have
+  not been reviewed by its author. The `main` branch of the fork is his version
+  1.0.0, unchanged.
+* **How it was checked.** With the built-in simulator (the tests in `tests/`) and,
+  for the file layouts and the noise target, against MATLAB R2026b. It has **not
+  yet been run on a Novecento+ amplifier**: try it with your set-up before relying
+  on it for an experiment.
+* **How to get it.** [Download version 1.1.0 as a ZIP](https://github.com/fnascimento-ucl/Novecento_GUI/archive/refs/tags/v1.1.0.zip)
+  (or `git clone -b version-1.1.0 https://github.com/fnascimento-ucl/Novecento_GUI.git`) and follow
+  [installation](#installation) option B or C. The standalone Windows program
+  (option A) on the original repository's Releases page is version 1.0.0 and does
+  not contain these changes.
 
 ---
 
@@ -61,7 +101,7 @@ stream, so the whole program can be tried without hardware.
 | | |
 |---|---|
 | **Device** | TCP connection to the Novecento+ (default `169.254.1.10:23456`), automatic detection of the probes on IN1–IN10 (8 bipolar, 32/64/96 monopolar, 40 intramuscular), 16 rear-panel auxiliary channels (AUX1–4, load cells, EXT1–10), trigger BNC |
-| **Setup** | Sampling frequency, per-probe electrode grid (list filtered by channel count, with channel maps), muscle label, gain, 16/24-bit resolution, high-pass filter, detection mode; AUX labels and unit scaling; force and trigger channels; analog output; save/load the configuration as JSON |
+| **Setup** | Sampling frequency, per-probe electrode grid (list filtered by channel count, with channel maps), muscle label, gain, 16/24-bit resolution, high-pass filter, detection mode; AUX labels and unit scaling; force and trigger channels; analog output; **saved file layout** (names, shape and unit of the EMG in the file); save/load the configuration as JSON |
 | **Streaming** | Live display of every probe (all channels stacked) and the AUX channels, decimated for display only (default 500 Hz); display-only band-pass/notch filters; RMS of every channel (µV) beside its trace |
 | **Recording** | Manual or fixed-duration recordings (sample-accurate auto stop), `.mat` or `.pkl`, never overwrites a file, optional TRIGGER OUT high while recording |
 | **Safety net** | If the data stream stops (cable, power...), the recording in progress is **saved immediately** and a warning tells you where |
@@ -85,8 +125,11 @@ Choose **one** of the three options.
 
 ### A. Standalone Windows program (no Python needed)
 
-1. Open the **[Releases](../../releases)** page of this repository and download
-   `NovecentoGUI-windows.zip` (about 85 MB) from the latest release.
+> The standalone program is **version 1.0.0** (the original). There is no
+> standalone build of 1.1.0 yet: for 1.1.0 use option B or C.
+
+1. Open the **[Releases](https://github.com/apvaldunciel/Novecento_GUI/releases)** page of the original repository and
+   download `NovecentoGUI-windows.zip` (about 85 MB) from the latest release.
 2. Unzip it anywhere you can write, e.g. `C:\NovecentoGUI` (avoid OneDrive or
    network folders: the program has many small files).
 3. Double-click **`NovecentoGUI.exe`**.
@@ -100,8 +143,9 @@ while (see [Slow first start](#the-program-takes-long-to-start)).
 1. **Install Python 3.12** from <https://www.python.org/downloads/>.
    In the first installer screen, tick **"Add python.exe to PATH"**.
    (Python 3.9–3.12 all work.)
-2. **Download this repository**: green **Code** button → **Download ZIP**, and
-   unzip it (or `git clone` it). Avoid OneDrive folders if you can.
+2. **Download the program**:
+   [version 1.1.0 as a ZIP](https://github.com/fnascimento-ucl/Novecento_GUI/archive/refs/tags/v1.1.0.zip), and unzip it
+   (or `git clone -b version-1.1.0 https://github.com/fnascimento-ucl/Novecento_GUI.git`). Avoid OneDrive folders if you can.
 3. Double-click **`install_windows.bat`**. It creates a private Python
    environment (`.venv`) inside the folder and installs the packages
    (numpy, scipy, PyQt5, pyqtgraph, about 110 MB download). It takes a few
@@ -269,6 +313,10 @@ The configuration is locked while streaming.
    The straight line is identical to the MATLAB tool's; triangle and trapezoid
    are the same shapes with ideal ramps (the MATLAB tool's are sampled at
    100 Hz, half a sample earlier: 0.025 %MVC at 5 %MVC/s).
+
+   ![Noise force target](docs/images/force_noise_target.png)
+
+   *A noise target in the whole-trial view: yellow = target, blue = force.*
 4. **Display**: by default the view *scrolls*: the current instant stays in the
    middle and the target moves from right to left (±5 s, adjustable), which
    gives precise control even in long trials. *Whole trial* shows the full
@@ -299,6 +347,8 @@ The configuration is locked while streaming.
 * **Reset averages** clears everything and restarts the stimulus count.
 
 ### 5. Noise check
+
+![Noise check tab](docs/images/noise_check.png)
 
 Shows the **RMS of every EMG channel in µV**, measured on the full-rate signal
 after removing the mean. The number is noise only while the muscle is relaxed;
@@ -463,8 +513,8 @@ Install Python from python.org and tick **Add python.exe to PATH**. The
 
 | Version | Date | In short |
 |---|---|---|
-| **1.1.0** | 2026-12-15 | Noise check tab, RMS beside each streamed channel, newest evoked potential highlighted, selectable saved file layout (`EMG_MATRICE1`…, `fsamp`, amplifier settings), force target types (triangle, straight line, noise), two fixes |
-| 1.0.0 | 2026-12-15 | First public version |
+| **1.1.0** | 2026-12-15 | Noise check tab, RMS beside each streamed channel, newest evoked potential highlighted, selectable saved file layout (`EMG_MATRICE1`…, `fsamp`, amplifier settings), force target types (triangle, straight line, noise), three fixes. Modified version, made in a fork |
+| 1.0.0 | 2026-12-15 | First public version, by Alejandro Pascual Valdunciel |
 
 The full list for each version is in [CHANGELOG.md](CHANGELOG.md).
 
@@ -473,8 +523,7 @@ The full list for each version is in [CHANGELOG.md](CHANGELOG.md).
   (for example `novecento_gui 1.1.0`).
 * **Getting an older version.** Every version is a git tag, which is a snapshot of
   the whole folder as it was: `git checkout v1.0.0` (and `git checkout main` to come
-  back), or download it from the [Releases](../../releases) or
-  [Tags](../../tags) page. Nothing is ever overwritten, so there is no need to keep
+  back), or download it from the [Tags](../../tags) page. Nothing is ever overwritten, so there is no need to keep
   copies of the folder by hand.
 * **An older version in its own folder, beside this one** (to compare, or to run
   both): `git worktree add ../Novecento_GUI_v1.0.0 v1.0.0` makes that folder with
@@ -512,6 +561,7 @@ novecento_gui/
   data/                              data chunks, recording buffer, .mat / .pkl writer
   gui/                               main window, the 5 tabs, recording panel, feedback window
 tests/                               protocol, end-to-end and GUI tests
+docs/make_figures.py                 draws the pictures of this README with the simulator
 packaging/                           PyInstaller recipe for the Windows .exe
 ```
 
@@ -550,7 +600,9 @@ a temporary folder at every start, which antivirus software rescans each time.
 2. Write it in three places: `__version__` in `novecento_gui/__init__.py`, a new
    section at the top of `CHANGELOG.md` listing what changed, and the version line
    and table of this README.
-3. Run the tests (above).
+3. Run the tests (above). If a tab looks different, draw the pictures of this
+   README again: `python docs/make_figures.py` (about two minutes, nothing
+   appears on screen).
 4. Commit, tag and publish:
 
    ```bash

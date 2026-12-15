@@ -17,9 +17,10 @@ Numbers are MAJOR.MINOR.PATCH:
 ## 1.1.0 - 2026-12-15
 
 A modified version of 1.0.0, which is the work of Alejandro Pascual Valdunciel
-([apvaldunciel/Novecento_GUI](https://github.com/apvaldunciel/Novecento_GUI)). It is
-kept on the branch `version-1.1.0` of a copy (fork) of his repository; it is not part
-of the original repository and has not been reviewed by its author.
+([apvaldunciel/Novecento_GUI](https://github.com/apvaldunciel/Novecento_GUI)). It is kept on the branch `version-1.1.0` of a
+copy (fork) of his repository, [fnascimento-ucl/Novecento_GUI](https://github.com/fnascimento-ucl/Novecento_GUI); it is not part
+of the original repository and has not been reviewed by its author. The changes were
+designed and written with the help of Claude (Anthropic's AI assistant).
 
 New features are options: with the default settings the program behaves as in 1.0.0
 and saved files keep every variable they had (they gain a few, listed under *Saved file*).
@@ -56,6 +57,10 @@ and saved files keep every variable they had (they gain a few, listed under *Sav
 * Tests: `test_noise_check.py`, `test_save_layout.py`, `test_matlab_random.py`,
   `test_force_targets.py`.
 * This change log, and a *Versions* section in the README.
+* README: credit to the original author at the top, *What is new in version 1.1.0*,
+  *About this version*, and new pictures of every tab. `docs/make_figures.py` draws
+  those pictures with the simulator, so they can be remade for each version.
+* *Help > About* names the original author and says that this is a modified version.
 
 ### Saved file
 
@@ -84,6 +89,10 @@ and saved files keep every variable they had (they gain a few, listed under *Sav
 * **Evoked potentials: wrong scale on the average plot.** After *Apply settings* the
   axis of the running-average plot could show values 1000 times too large while its
   label still said mV. The tick values now stay in mV.
+* **EMG plots squashed in the Streaming tab.** When the Streaming tab had been opened
+  before *Start streaming*, the EMG plots appeared as a thin strip at the top and the
+  auxiliary channels took the rest of the height (also in 1.0.0). They get 4/5 of the
+  height again; a split changed by hand is kept.
 * **Crash when streaming was stopped and started again.** On some screen set-ups (seen
   with a large window on a display scaled to 200 %) the program could close without a
   message at the second *Start streaming*; the cause was the auxiliary-channels panel

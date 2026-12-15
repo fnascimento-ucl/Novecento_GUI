@@ -202,8 +202,23 @@ class StreamingTab(QtWidgets.QWidget):
         self._rebuild_buffers()
         self._layout_plots()
 
+    def _restore_plot_split(self) -> None:
+        """Give the EMG plots 4/5 of the height (and the auxiliary rows 1/5) again.
+
+        While there is no EMG plot (before the first streaming start) the splitter gives
+        the whole height to the auxiliary panel as soon as the tab is laid out, for
+        example when the tab is opened before streaming, and it does not give it back
+        when the plots appear: the EMG traces were then squashed into a thin strip at the
+        top. Called by _create_plots only when plots appear in an empty panel, so a split
+        changed by hand is kept from one streaming start to the next.
+        """
+        total = sum(self.plot_splitter.sizes())
+        if total > 0:                                # 0: not laid out yet, the stretch factors apply
+            self.plot_splitter.setSizes([total * 4 // 5, total - total * 4 // 5])
+
     def _create_plots(self) -> None:
         """One PlotWidget per probe + one row per AUX channel."""
+        had_probe_plots = bool(self._probe_plots)
         for widget, _curve in self._probe_plots.values():
             widget.setParent(None)
             widget.deleteLater()
@@ -226,6 +241,8 @@ class StreamingTab(QtWidgets.QWidget):
             curve = widget.plot(pen=pg.mkPen(style.trace_color(i), width=1), connect="finite")
             self.probe_splitter.addWidget(widget)
             self._probe_plots[probe.input_index] = (widget, curve)
+        if self._probe_plots and not had_probe_plots:
+            self._restore_plot_split()
 
         self.aux_widget.clear()
         self._aux_curves = []

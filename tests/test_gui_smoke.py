@@ -66,6 +66,10 @@ def main():
     win.recording_panel.edit_folder.setText(folder)
     wait(0.3)
     win.setup_tab.check_quaternions.setChecked(True)
+    # Opening the Streaming tab before streaming must not leave the EMG plots squashed
+    win.tabs.setCurrentWidget(win.streaming_tab)
+    wait(0.2)
+    win.tabs.setCurrentWidget(win.setup_tab)
     win._start_streaming()
     wait(0.5)
     assert win.controller.is_streaming, "streaming did not start"
@@ -73,6 +77,8 @@ def main():
     win.tabs.setCurrentWidget(win.streaming_tab)
     win.streaming_tab._auto_spacing()
     wait(0.8)
+    emg_height, aux_height = win.streaming_tab.plot_splitter.sizes()
+    assert emg_height > 2 * aux_height, f"EMG plots squashed: {emg_height} px above {aux_height} px of AUX"
     # RMS of the last second beside the traces (right axis of every probe)
     for idx, (widget, _curve) in win.streaming_tab._probe_plots.items():
         labels = [text for _pos, text in widget.getPlotItem().getAxis("right")._tickLevels[0]]
